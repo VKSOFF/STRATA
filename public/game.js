@@ -1,3 +1,4 @@
+window.STRATA_BUILD={"version":"0.9.1","build":"3cc5425bfb07780c2592"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -974,7 +975,7 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',p.music?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 0.9</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
  if(menu)html+=`<div class="shade"><section class="panel"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="content">${panel()}</div></section></div>`
  $('#ui').innerHTML=html
 }
@@ -1092,6 +1093,30 @@ function save(trade){
  return queue
 }
 async function trade(t){busy=true;await save(t);await sync();busy=false;drawUI()}
+function watchForUpdate(){
+ const current=window.STRATA_BUILD?.build
+ if(!online||!current)return
+ let pending=false,shown=false
+ async function check(){
+  if(document.hidden||pending||shown)return
+  pending=true
+  try{
+   const res=await fetch('/version.json',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+   if(!res.ok)return
+   const {build}=await res.json()
+   if(!/^[a-f0-9]{20}$/.test(build)||build===current)return
+   const banner=document.createElement('div')
+   banner.id='update-banner';banner.setAttribute('role','status')
+   banner.textContent='Вышла новая версия, обновите страницу'
+   document.body.append(banner)
+   shown=true
+   clearInterval(interval)
+   document.removeEventListener('visibilitychange',check)
+  }catch{}finally{pending=false}
+ }
+ const interval=setInterval(check,45000)
+ document.addEventListener('visibilitychange',check)
+}
 function inputs(){
  window.addEventListener('keydown',e=>{
  let k=e.code
@@ -1143,7 +1168,7 @@ async function start(){
  else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
- inputs();drawUI();save()
+ inputs();drawUI();save();watchForUpdate()
  let last=performance.now(),ts=0
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t

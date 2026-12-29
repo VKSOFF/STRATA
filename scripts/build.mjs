@@ -1,4 +1,14 @@
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFile, readdir, writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+const file = name => new URL('../'+name, import.meta.url);
 const engines = ['itemart', 'data', 'action', 'paint', 'ui', 'start'];
-const content = await Promise.all(engines.map(name => readFile(new URL('../engine/'+name+'.js', import.meta.url))));
-await writeFile(new URL('../public/game.js', import.meta.url), Buffer.concat(content));
+const content = await Promise.all(engines.map(name => readFile(file('engine/'+name+'.js'))));
+const assets = (await readdir(file('public/'))).filter(name=>name!=='game.js'&&name!=='version.json').sort();
+const hash = createHash('sha256');
+for(const [i,data] of content.entries()) hash.update(engines[i]+'\0').update(data);
+for(const name of assets) hash.update(name+'\0').update(await readFile(file('public/'+name)));
+const {version} = JSON.parse(await readFile(file('package.json'),'utf8'));
+hash.update(version+'\0').update(await readFile(file('src/worker.mjs')));
+const data = JSON.stringify({version,build:hash.digest('hex').slice(0,20)});
+await writeFile(file('public/game.js'),Buffer.concat([Buffer.from('window.STRATA_BUILD='+data+';\n'),...content]));
+await writeFile(file('public/version.json'),data+'\n');

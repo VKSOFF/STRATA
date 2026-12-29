@@ -27,6 +27,30 @@ function save(trade){
  return queue
 }
 async function trade(t){busy=true;await save(t);await sync();busy=false;drawUI()}
+function watchForUpdate(){
+ const current=window.STRATA_BUILD?.build
+ if(!online||!current)return
+ let pending=false,shown=false
+ async function check(){
+  if(document.hidden||pending||shown)return
+  pending=true
+  try{
+   const res=await fetch('/version.json',{cache:'no-store',signal:AbortSignal.timeout(6000)})
+   if(!res.ok)return
+   const {build}=await res.json()
+   if(!/^[a-f0-9]{20}$/.test(build)||build===current)return
+   const banner=document.createElement('div')
+   banner.id='update-banner';banner.setAttribute('role','status')
+   banner.textContent='Вышла новая версия, обновите страницу'
+   document.body.append(banner)
+   shown=true
+   clearInterval(interval)
+   document.removeEventListener('visibilitychange',check)
+  }catch{}finally{pending=false}
+ }
+ const interval=setInterval(check,45000)
+ document.addEventListener('visibilitychange',check)
+}
 function inputs(){
  window.addEventListener('keydown',e=>{
  let k=e.code
@@ -78,7 +102,7 @@ async function start(){
  else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
- inputs();drawUI();save()
+ inputs();drawUI();save();watchForUpdate()
  let last=performance.now(),ts=0
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t
