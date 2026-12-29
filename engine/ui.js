@@ -111,7 +111,7 @@ function healingPanel(){
 let quickMenu='',pausedRaidUI=null
 function resumeRaidChoices(){
  if(view!=='raid'||!r||menu||quickMenu)return
- if(r.options?.length){menu='Резонанс';s={}}else gain(0)
+ if(r.options?.length){if(!r.optionsHidden){menu='Резонанс';s={}}}else gain(0)
 }
 function resumePause(){
  const previous=pausedRaidUI;pausedRaidUI=null
@@ -270,8 +270,8 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
- if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
 function audioSettings(){
@@ -284,10 +284,10 @@ function panel(){
  let i=s.id,d=D[i],g=p.gear
  switch(menu){
  case 'Справка':return `<h2>Северный предел</h2>После аварии колония замолчала. Собери десять записей и найди способ разбудить поселенцев.
- <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Иди вправо, нажми E у синего контейнера, затем у аптечки. Выбери одно из трёх усилений.</p>
- <p>2. Для быстрой добычи вернись к зелёному кругу слева. Нажми E и удерживай позицию до взлёта. Чтобы открыть следующий сектор, сначала забери жёлтый сигнал справа внизу. Фиолетовый шлюз требует ключ.</p>
+ <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Ориентируйся по карте. Найди ближайшие контейнеры, нажми E, чтобы открыть. Выбери одно из трёх усилений.</p>
+ <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
- <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
+ <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
  case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
@@ -348,7 +348,7 @@ function click(cmd){
  const boxScroll=menu==='Контейнер'?$('.loot-box-list')?.scrollTop||0:0,bagScroll=menu==='Контейнер'?$('.loot-bag-list')?.scrollTop||0:0
  finish()
  switch(a){
- case 'play':view=r?'raid':'ship';menu=r?.options?'Резонанс':'';break
+ case 'play':view=r?'raid':'ship';menu=r?.options&&!r.optionsHidden?'Резонанс':'';break
  case 'main':view='main';menu='';pausedRaidUI=null;quickMenu='';break
  case 'open':if(menu==='Пауза')pausedRaidUI=null;quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
  case 'pause':if(view==='raid'&&r&&menu!=='Пауза'){pausedRaidUI={menu,state:s,quick:quickMenu};quickMenu='';menu='Пауза';s={}}break
@@ -362,7 +362,9 @@ function click(cmd){
  case 'zone':p.zone=j;break
  case 'go':return launch(j)
  case 'skill':tell(changeTalent(j));break
- case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
+ case 'hide-resonance':if(view==='raid'&&menu==='Резонанс'&&r?.options?.length){r.optionsHidden=true;menu='';s={}}break
+ case 'resume-resonance':if(view==='raid'&&!menu&&r?.options?.length){delete r.optionsHidden;quickMenu='';menu='Резонанс';s={}}break
+ case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;delete r.optionsHidden;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
  case 'reroll':if(menu==='Резонанс'&&r?.retry){r.retry--;offer(true);save()}return
  case 'take-box':if(menu==='Контейнер'){
   const box=openBox();if(!reachableBox(box))break

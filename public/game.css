@@ -43,3 +43,4 @@
 @media(max-height:520px){.loot-toolbar{gap:.3em}.loot-actions{gap:.25em}.loot-actions button{font-size:.77em}}
 .raid-pause-button{border-color:#ffc15c;color:#ffc15c;min-width:2.2em;text-align:center}
 
+.hud .resonance-ready{border-color:#72ebca;color:#c5f6df}

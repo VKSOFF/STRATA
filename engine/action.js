@@ -2,11 +2,60 @@
 let keys={},stick={},mouse={},fire=false,hero={x:490,y:365},scene=[],fx=[],result='',big=false
 let W=3050,H=2150
 const home={x:270,y:1100},secret={x:2790,y:430},signal={x:2350,y:1480},names=['Гончая','Зонд','Старатель','Паук',...bossNames]
-const expandedWorld=()=>r?.world===2||r?.world===3
+const v4World=()=>r?.world===4
+const expandedWorld=()=>r?.world===2||r?.world===3||v4World()
+// Deliberately different colony districts: local site clusters and street/rail networks.
+const sectorProfiles=[
+ {style:'habitat',wet:false,industrial:false,density:650,props:[2,2,9,10,3],sites:[[2,3],[3.1,3],[6.5,2.4],[7.6,2.4],[3.3,7],[6.7,7]],clusters:[[2.5,3],[7,2.5],[5,7]],route:[[[1,4.2],[9,4.2]],[[4.8,1],[4.8,9]],[[1,8.2],[9,8.2]]]},
+ {style:'cargo',wet:false,industrial:true,density:595,props:[9,10,13,14,14,2],sites:[[2.1,2.1],[4.0,2.1],[6.1,2.1],[8.0,2.1],[2.1,7.6],[5,7.6],[8,7.6]],clusters:[[2.5,3.8],[5,3.8],[7.5,6.1]],route:[[[.8,5],[9.2,5]],[[1.0,3.4],[9,3.4]],[[1.0,6.6],[9,6.6]],[[5,1],[5,9]]]},
+ {style:'spore',wet:true,industrial:false,density:930,props:[0,2,2,3,3,13],sites:[[1.8,2.5],[2.5,7.4],[7.5,3.5],[8.2,8.2]],clusters:[[2,2],[2,5.5],[1.8,8.6],[7,2],[8,5],[7.7,8]],route:[[[1.2,1.3],[2.8,4],[1.2,7.3],[2.5,9]],[[8.8,1.0],[7,4.2],[8.5,7.3],[7,9]]]},
+ {style:'drilling',wet:true,industrial:false,density:690,props:[2,9,9,11,13],sites:[[2.1,2.2],[2.1,5],[2.1,8],[7.5,2.2],[7.5,7.5]],clusters:[[2.2,2.2],[2.2,5],[2.2,8],[7.5,2.2],[7.5,7.5]],route:[[[2.9,1],[2.9,9]],[[6.9,1],[6.9,9]],[[.8,5.1],[9.2,5.1]]]},
+ {style:'refinery',wet:true,industrial:true,density:760,props:[9,10,11,12,13,14],sites:[[1.8,2],[3,3.4],[1.8,7.4],[7,2],[8.3,3.5],[7.1,7.4]],clusters:[[2,3],[2,7],[7.5,3],[7.5,7]],route:[[[1,4.8],[3.6,4.8],[3.6,8.3],[1,8.3]],[[6.4,1.7],[9,1.7],[9,5.8],[6.4,5.8]],[[.9,5.5],[9.1,5.5]]]},
+ {style:'airfield',wet:false,industrial:true,density:440,props:[2,9,10,14],sites:[[1.6,2],[1.6,4.1],[1.6,6.1],[8.4,7.8]],clusters:[[1.5,2],[1.5,5],[8.5,8]],route:[[[4.5,.9],[4.5,9.1]],[[5.5,.9],[5.5,9.1]],[[1.8,2.8],[4.5,2.8]],[[5.5,7.7],[8.8,7.7]]]},
+ {style:'laboratory',wet:false,industrial:true,density:660,props:[9,10,12,13,14],sites:[[2.1,2.1],[5,2.1],[7.9,2.1],[2.1,5],[7.9,5],[2.1,7.9],[7.9,7.9]],clusters:[[2.3,2.3],[7.7,2.3],[2.3,7.7],[7.7,7.7]],route:[[[3.5,3.5],[6.5,3.5],[6.5,6.5],[3.5,6.5],[3.5,3.5]],[[5,.9],[5,9.1]],[[.9,5],[9.1,5]]]},
+ {style:'reactor',wet:true,industrial:true,density:770,props:[9,11,12,13,13,14],sites:[[1.6,3],[3.0,7.4],[7.0,2.5],[8.4,5.0],[7.0,8.0]],clusters:[[1.8,3.2],[3,7],[7,2.5],[8.3,5],[7,8]],route:[[[1,2],[3.4,2],[3.4,8],[1,8]],[[9,2],[6.6,2],[6.6,8],[9,8]],[[1,5.2],[9,5.2]]]},
+ {style:'mine',wet:false,industrial:false,density:810,props:[2,2,2,9,11,13],sites:[[2.1,8.1],[5,5],[8.2,2.2],[8.3,8.4]],clusters:[[1.6,1.6],[3.7,3.5],[6.4,6.4],[8.6,8.6],[1.4,7.8]],route:[[[.8,8.4],[3.4,6.5],[4.1,4.2],[6.6,3.2],[8.6,.9]],[[4.1,4.2],[7.2,6.3],[9.1,8.1]]]},
+ {style:'orbital',wet:false,industrial:true,density:635,props:[9,10,11,12,14],sites:[[1.8,5],[3.2,2.1],[6.8,2.1],[8.2,5],[5,8]],clusters:[[1.8,5],[3.2,2.1],[6.8,2.1],[8.2,5],[5,8]],route:[[[5,1],[8.5,3],[8.5,7],[5,9],[1.5,7],[1.5,3],[5,1]],[[5,1],[5,9]],[[1,5],[9,5]]]}
+]
+let routes=[],riverConfig=null,layoutFlipX=false,layoutFlipY=false,landing={x:380,y:1100},starterPoints=[]
+const zonePoint=(x,y)=>({x:x*480,y:y*480})
+function segmentDistance(x,y,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1),0,1)
+ return Math.hypot(x-a.x-t*dx,y-a.y-t*dy)
+}
+function nearRoute(x,y,margin){
+ return routes.some(path=>path.slice(1).some((b,i)=>segmentDistance(x,y,path[i],b)<margin))
+}
+function nearBridgeApproach(x,y,pad=0){return hasWater(r.z)&&bridges.some(v=>Math.abs(y-v)<50+pad&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+pad)}
+function configureV4(){
+ const rnd=seeded((r.mapSeed^0x7d37ac39)>>>0),profile=sectorProfiles[r.z]
+ layoutFlipX=rnd()<.5;layoutFlipY=rnd()<.5
+ const transform=(x,y)=>zonePoint(layoutFlipX?10-x:x,layoutFlipY?10-y:y)
+ riverConfig=profile.wet?{center:2400+(rnd()-.5)*410,amp:110+rnd()*90,frequency:.0019+rnd()*.00075,phase:rnd()*6.28,secondary:30+rnd()*30,width:86+rnd()*16}:null
+ bridges=profile.wet?[1240+Math.round(rnd()*460),3020+Math.round(rnd()*590)]:[]
+ const n=profile.wet?Math.floor(rnd()*2)*2:Math.floor(rnd()*4)
+ const edge=(side,t)=>side===0?{x:420,y:t}:side===1?{x:t,y:420}:side===2?{x:W-420,y:t}:{x:t,y:H-420}
+ Object.assign(home,edge(n,720+rnd()*3360));Object.assign(secret,edge((n+2)%4,720+rnd()*3360))
+ const dir=[{x:1,y:0},{x:0,y:1},{x:-1,y:0},{x:0,y:-1}][n]
+ landing={x:home.x+dir.x*128,y:home.y+dir.y*128}
+ starterPoints=[{x:landing.x+dir.x*150,y:landing.y+dir.y*150},{x:landing.x+dir.x*228-dir.y*85,y:landing.y+dir.y*228+dir.x*85}]
+ let objective={x:W-home.x,y:H-home.y}
+ for(let i=0;i<80;i++){
+  const q={x:600+rnd()*3600,y:600+rnd()*3600}
+  if(dist(q,home)>1950&&dist(q,secret)>600&&!riverDepth(q.x,q.y,r.z)&&!bridgeAt(q.x,q.y,r.z)){objective=q;break}
+ }
+ Object.assign(signal,objective)
+ routes=profile.route.map(path=>path.map(([x,y])=>{const q=transform(x,y);return {x:q.x+(rnd()-.5)*85,y:q.y+(rnd()-.5)*85}}))
+ const junctions=routes.flat()
+ for(const a of [home,landing,secret,signal]){const nearest=junctions.reduce((p,q)=>dist(a,p)<dist(a,q)?p:q);routes.push([{x:a.x,y:a.y},nearest])}
+ if(profile.wet)for(const y of bridges){const x=riverX(y);routes.push([{x:x-320,y},{x:x+320,y}])}
+}
 function setRaidWorld(){
  W=expandedWorld()?4800:3050;H=expandedWorld()?4800:2150
- Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
+ if(v4World()){configureV4();return}
+ Object.assign(home,{x:270,y:1100});Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
  Object.assign(signal,expandedWorld()?{x:3730,y:3690}:{x:2350,y:1480})
+ routes=[];riverConfig=null;layoutFlipX=layoutFlipY=false;bridges=[1560,3180];landing={x:380,y:1100};starterPoints=[{x:526,y:1100},{x:654,y:1008}]
 }
 let buildings=[],relief=[],propIndex,propIndexSource,sceneWorld
 const broadphase=180
@@ -21,7 +70,37 @@ function mapIndex(){
  }
 }
 function seeded(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function buildV4Landscape(){
+ const p=sectorProfiles[r.z],rnd=seeded((r.mapSeed^0xefe59741)>>>0)
+ // seed chooses mirrored orientations independently of landmark location
+ const point=(x,y)=>zonePoint(layoutFlipX?10-x:x,layoutFlipY?10-y:y)
+ const goals=[home,secret,signal,landing,...starterPoints]
+ const valid=(x,y,w,h)=>x>240&&x<W-240&&y>240&&y<H-240&&
+  goals.every(a=>dist(a,{x,y})>Math.max(300,w*.7))&&
+  buildings.every(b=>Math.abs(x-b.x)>(w+b.w)/2+95||Math.abs(y-b.y)>(h+b.h)/2+100)&&
+  (!p.wet||Math.abs(x-riverX(y))>riverWidth()+w/2+100)&&!nearRoute(x,y,Math.min(w,h)*.47)
+ buildings=[]
+ for(let i=0;i<p.sites.length;i++){
+  const base=point(...p.sites[i]),w=210+Math.round(rnd()*95),h=150+Math.round(rnd()*65)
+  for(let n=0;n<65;n++){
+   const x=base.x+(rnd()-.5)*(n<20?400:1500),y=base.y+(rnd()-.5)*(n<20?400:1500)
+   if(valid(x,y,w,h)){buildings.push({x,y,w,h,variant:(r.z+i)%4});break}
+  }
+ }
+ for(let n=0;n<100&&buildings.length<3;n++){
+  const x=400+rnd()*4000,y=400+rnd()*4000
+  if(valid(x,y,260,184))buildings.push({x,y,w:260,h:184,variant:(r.z+n)%4})
+ }
+ const clusters=p.clusters.map(([x,y])=>point(x,y))
+ relief=[]
+ for(let i=0;i<(p.industrial?8:17);i++){
+  const q=clusters[i%clusters.length],x=clamp(q.x+(rnd()-.5)*820,250,W-250),y=clamp(q.y+(rnd()-.5)*820,250,H-250)
+  if(goals.some(a=>dist(a,{x,y})<190)||buildings.some(b=>insideBuilding(x,y,b,95)))continue
+  relief.push({x,y,rx:160+rnd()*210,ry:115+rnd()*120,phase:rnd()*8,kind:(r.z+i)%6})
+ }
+}
 function buildLandscape(){
+ if(v4World())return buildV4Landscape()
  // Do not store scenery in the save: positions are fixed by sector + the raid's world version.
  const rand=seeded(826+r.z*51)
  const sites=[r.world===3?[815,1115,238,166]:[872,1335,238,166],[1770,2860,292,204],[3060,1980,276,184],[4070,3370,326,222],[3460,960,250,176]]
@@ -45,21 +124,34 @@ function terrain(){
   scene=scene.filter(a=>!footprints[a.k]||[home,secret,signal,...r.boxes].every(b=>dist(a,b)>Math.max(b===home||b===secret?170:85,a.w*.7)))
  }else{
   buildLandscape()
-  const rnd=seeded(71+r.z*126),goals=[home,secret,signal,...r.boxes.filter(a=>!a.drop)]
+  const rnd=seeded(v4World()?(r.mapSeed^0x5812f36b)>>>0:71+r.z*126),goals=[home,secret,signal,...(v4World()?[landing]:[]),...r.boxes.filter(a=>!a.drop)]
   const add=(x,y,k,w)=>{
    if(x<85||y<85||x>W-85||y>H-85||goals.some(a=>dist(a,{x,y})<Math.max(a===home||a===secret?195:96,w*.85)))return
    if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+96&&Math.abs(y-b.y)<b.h/2+116))return
    if(riverDepth(x,y,r.z)||bridgeAt(x,y,r.z))return
-   if(footprints[k]&&r.z<6&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
+   if(v4World()&&nearRoute(x,y,52+w*.34))return
+   if(footprints[k]&&hasWater(r.z)&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
    scene.push({x,y,k,w})
   }
-  for(let i=0;i<1040;i++){
-   const x=rnd()*W,y=rnd()*H,k=i<24?9+(i+r.z)%4:i<443?(r.z>=6?13+i%2:rnd()<.77?0:1):i<578?2:3
-   add(x,y,k,(k>=9?(i<24?188:78):[106,116,85,42][k])*(.75+rnd()*.48))
-  }
-  for(const a of relief)for(let i=0;i<5;i++){
-   const t=a.phase+i*.41
-   add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
+  if(v4World()){
+   const p=sectorProfiles[r.z],clusters=p.clusters.map(([x,y])=>[layoutFlipX?10-x:x,layoutFlipY?10-y:y])
+   for(let i=0;i<p.density;i++){
+    const q=clusters[i%clusters.length],clustered=i%5!==0
+    const x=clustered?q[0]*480+(rnd()-.5)*1450:rnd()*W,y=clustered?q[1]*480+(rnd()-.5)*1450:rnd()*H
+    // More mechanical ruins and rock clusters; only alien spore fields retain flora silhouettes.
+    const k=p.props[Math.floor(rnd()*p.props.length)],base=k>=9?(i%9===0?152:72):[90,98,80,40][k]
+    add(x,y,k,base*(.72+rnd()*.56))
+   }
+   for(const a of relief)for(let i=0;i<5;i++){const t=a.phase+i*.58;add(a.x+Math.cos(t)*a.rx*.85,a.y+Math.sin(t)*a.ry*.72,p.industrial?13:2,75+rnd()*40)}
+  }else{
+   for(let i=0;i<1040;i++){
+    const x=rnd()*W,y=rnd()*H,k=i<24?9+(i+r.z)%4:i<443?(r.z>=6?13+i%2:rnd()<.77?0:1):i<578?2:3
+    add(x,y,k,(k>=9?(i<24?188:78):[106,116,85,42][k])*(.75+rnd()*.48))
+   }
+   for(const a of relief)for(let i=0;i<5;i++){
+    const t=a.phase+i*.41
+    add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
+   }
   }
  }
  mapIndex();sceneWorld=r;nextRouteAt=0
@@ -270,35 +362,62 @@ function leaveToBox(chosen){
  }
  return {moved,notice:remaining?(moved?'Оставлено: '+moved+' · Осталось: '+remaining+' (нет места в контейнере)':'В контейнере не хватает места'):moved?'Оставлено: '+moved:''}
 }
-function launch(mode){
+function launch(mode,world=4,mapSeed=(Math.random()*4294967296)>>>0){
  quickMenu='';pausedRaidUI=null
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,world:3,deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world,...(world===4?{mapSeed:mapSeed>>>0}:{}),deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
  if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
  }
  for(let i of [g.gun,g.alt])if(i!=null){let a=gun(i,g);r.mag[i]=a.clip;r.ammo[i]=a.clip*(hot(6)?9:6)}
- setRaidWorld();buildLandscape()
- let rand=seeded(78+r.z*19)
- function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,Math.random,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
- box(526,1100,4,mode===0?0:157);box(654,1008,6,120);box(signal.x,signal.y,15,236+r.z)
+ setRaidWorld();Object.assign(r,landing);buildLandscape()
+ let rand=seeded(v4World()?(r.mapSeed^0x3c421a35)>>>0:78+r.z*19),lootRand=v4World()?seeded((r.mapSeed^0x18bf23)>>>0):Math.random
+ function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,lootRand,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
+ box(starterPoints[0].x,starterPoints[0].y,4,mode===0?0:157);box(starterPoints[1].x,starterPoints[1].y,6,120);box(signal.x,signal.y,15,236+r.z)
  // Guaranteed loot in the buildings, with fewer scattered boxes. Raid loot never respawns.
- for(let i=0;i<buildings.length;i++){const b=buildings[i];box(b.x+(i%2?-44:42),b.y-26,i===0?6:i%2?4:5,null,true)}
- for(let i=0,attempt=0;i<19&&attempt++<130;){
+ const indoorRand=seeded((r.mapSeed^0x543c7d91)>>>0)
+ for(let i=0;i<buildings.length;i++){
+  const b=buildings[i],k=i===0?6:i%2?4:5
+  if(!v4World()){box(b.x+(i%2?-44:42),b.y-26,k,null,true);continue}
+  // Three wall positions and a free-standing case; keep feet inside the walkable room.
+  const kind=i===0?Math.floor(indoorRand()*2):(i+Math.floor(indoorRand()*4))%4
+  let x=b.x+(indoorRand()-.5)*b.w*.42,y=b.y+(indoorRand()-.5)*b.h*.32,lean=0
+  if(kind===0||kind===1){
+   const side=kind===0?-1:1
+   x=b.x+side*(b.w/2-27-indoorRand()*5)
+   y=b.y-b.h*.20+(indoorRand()-.5)*b.h*.30
+   lean=side*(.10+indoorRand()*.06)
+  }else if(kind===2)y=b.y-b.h/2+49+indoorRand()*7
+  box(x,y,k,null,true)
+  if(lean)r.boxes.at(-1).lean=lean
+ }
+ for(let i=0,attempt=0;i<(v4World()?24-buildings.length:19)&&attempt++<(v4World()?500:130);){
   const x=460+rand()*(W-680),y=190+rand()*(H-380)
   if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+100&&Math.abs(y-b.y)<b.h/2+100))continue
-  if([home,secret,...r.boxes].some(b=>dist(b,{x,y})<170)||bridgeAt(x,y,r.z))continue
+  if([home,secret,...(v4World()?[landing]:[]),...r.boxes].some(b=>dist(b,{x,y})<170)||bridgeAt(x,y,r.z)||(v4World()&&nearBridgeApproach(x,y,70)))continue
   box(x,y,i%6===0?5:i%6===2?6:4,null,true);i++
  }
- for(let i=0;i<42;i++){
-  const x=1040+Math.random()*(W-1220),y=140+Math.random()*(H-280)
-  if(!buildings.some(b=>insideBuilding(x,y,b,30)))spawn(x,y,i%4)
+ if(v4World()){
+  for(let i=0,tries=0;i<42&&tries++<300;){
+   const x=220+rand()*(W-440),y=220+rand()*(H-440)
+   if(dist({x,y},home)<600||buildings.some(b=>insideBuilding(x,y,b,30))||bridgeAt(x,y,r.z))continue
+   spawn(x,y,i%4);i++
+  }
+  let boss={x:signal.x+210,y:signal.y}
+  for(let i=0;i<24;i++){const a=i*Math.PI/12,q={x:signal.x+Math.cos(a)*235,y:signal.y+Math.sin(a)*235};if(q.x>90&&q.y>90&&q.x<W-90&&q.y<H-90&&!buildings.some(b=>insideBuilding(q.x,q.y,b,30))&&!bridgeAt(q.x,q.y,r.z)){boss=q;break}}
+  spawn(clamp(boss.x,90,W-90),clamp(boss.y,90,H-90),4+r.z%4)
+  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(clamp(signal.x+(rand()-.5)*500,90,W-90),clamp(signal.y+(rand()-.5)*500,90,H-90),2);r.foes.at(-1).tag=e.tag}
+ }else{
+  for(let i=0;i<42;i++){
+   const x=1040+Math.random()*(W-1220),y=140+Math.random()*(H-280)
+   if(!buildings.some(b=>insideBuilding(x,y,b,30)))spawn(x,y,i%4)
+  }
+  spawn(3580,3430,4+r.z%4)
+  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
  }
- spawn(3580,3430,4+r.z%4)
- for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
- terrain();for(const e of r.foes)clearSpawn(e);discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
+ terrain();for(const e of r.foes)clearSpawn(e);discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell(v4World()?'Новая экспедиция · места эвакуации отмечены на карте':'Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
 // Keep equipped slots stable across switching; old raids used the primary slot as the active hand.
 function activeWeaponSlot(a=r){
@@ -315,7 +434,44 @@ function cycleWeapon(){
  const available=['gun','alt','fists'].filter(k=>k==='fists'||r.g[k]!=null)
  selectWeapon(available[(available.indexOf(activeWeaponSlot())+1)%available.length])
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>insideExit('home')?home:insideExit('secret')?secret:null
+const exitId=point=>point===home?'home':point===secret?'secret':null
+const exitCenter=id=>id==='home'?home:id==='secret'?secret:null
+const exitRadius=id=>id==='home'?115:105
+function insideExit(id,actor=r){const center=exitCenter(id);return !!center&&!!actor&&dist(center,actor)<exitRadius(id)}
+function enemiesAtExit(id){return !!r&&r.foes.some(e=>e.hp>0&&insideExit(id,e))}
+function refreshExitLock(){
+ if(r?.extractLock&&!insideExit(r.extractLock)){delete r.extractLock;save()}
+}
+function interruptExtraction(message,id=r.extractSite||exitId(exitPoint())){
+ const active=!!r.extract
+ r.extract=0;delete r.extractSite
+ if(id&&insideExit(id))r.extractLock=id
+ tell(message+(r.extractLock?' · выйди из круга и вернись':''))
+ if(active||r.extractLock)save()
+}
+function checkExtraction(){
+ refreshExitLock()
+ if(!r.extract)return false
+ const id=r.extractSite||exitId(exitPoint())
+ if(!id||!insideExit(id)){interruptExtraction('Взлёт отменён: пилот покинул круг',id);return false}
+ r.extractSite=id
+ if(enemiesAtExit(id)){interruptExtraction('Взлёт отменён: враг в круге',id);return false}
+ return true
+}
+function startExtraction(site){
+ const id=exitId(site)
+ refreshExitLock()
+ if(!id||!insideExit(id)||r.extract)return
+ if(r.extractLock===id)return tell('Сначала выйди из круга и вернись')
+ if(enemiesAtExit(id)){interruptExtraction('В зоне эвакуации есть враги',id);return}
+ if(site===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
+ r.extract=(site===home?9:5)-(hot(23)?3:0);r.extractSite=id;beep(290);save()
+}
+function extractionHint(site){
+ const id=exitId(site)
+ return r.extractLock===id?'Выйди из круга и вернись':enemiesAtExit(id)?'В круге враги · эвакуация недоступна':'[E]  Эвакуация'
+}
 function end(win,cause){
  quickMenu='';pausedRaidUI=null
  let a=r,kept=win?ids(a.bag):a.secure||[]
@@ -343,20 +499,19 @@ function offer(show=!menu&&!quickMenu){
  let pair=combos.find(([x,y])=>perk(x)!==perk(y))
  if(pair&&Math.random()<.75)list.push(perk(pair[0])?pair[1]:pair[0])
  while(list.length<Math.min(3,pool.length))list.push(pick(pool.filter(i=>!list.includes(i))))
- r.options=list;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
+ r.options=list;delete r.optionsHidden;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
 }
 function interact(){
  if(!r||menu)return
  let a=nearby(),b=exitPoint()
+ if(b&&(!a||dist(a,r)>=36||r.extract))return startExtraction(b)
  if(a){
  if(a.k===15){r.log=true;a.taken=true;r.loot++;beep(740);tell('+ '+D[a.i].name);gain(hot(21)?6:3);save();return}
  a.mapSeen=true;boxItems(a);s={box:r.boxes.indexOf(a)};menu='Контейнер';drawUI();save()
- }else if(b){
- if(b===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
- if(!r.extract){r.extract=(b===home?9:5)-(hot(23)?3:0);spawn(r.x+(b===home?380:-380),r.y+160,2);beep(290)}
  }
 }
 function damage(n){
+ if(n>0&&r.extract)interruptExtraction('Взлёт прерван попаданием')
  if(r.roll>0||r.jump>.2||r.hit>0)return
  let j=pick([0,1,1,1,2,2,3,4,5,6]);n=Math.ceil(n*(perk(16)?1.25:1));let absorbed=Math.min(n,r.armor)
  r.armor-=absorbed;r.hit=.38;r.last=r.t;beep(79,.17)
@@ -477,7 +632,7 @@ function worldPenetration(x,y,radius=8){
  }
  for(const a of r?.boxes||[]){
   if(a.k===15||Math.abs(x-a.x)>36||Math.abs(y-a.y)>28)continue
-  const size=ordinaryBoxWidth(),rx=size*19/54+radius,ry=size*12/54+radius
+  const size=ordinaryBoxWidth(a),rx=size*19/54+radius,ry=size*12/54+radius
   depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+size*4/54)/ry))*Math.min(rx,ry))
  }
  return depth
@@ -613,10 +768,7 @@ function tick(dt){
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
  for(let k of ['cd','flash','hit','roll','jump','cool','noise','fast','hide'])r[k]=Math.max(0,(r[k]||0)-dt)
- if(r.extract){
- if(!exitPoint()){r.extract=0;tell('Взлёт отменён')}
- else if((r.extract-=dt)<=0){if(r.log)inc(r.bag,236+r.z);return end(true,'На борту')}
- }
+ checkExtraction()
  if(r.t>=r.event){r.event+=Math.max(15,48-r.t/24);spawn(clamp(r.x+(Math.random()<.5?410:-410),60,W-60),clamp(r.y+pick([-220,220]),90,H-90),pick([0,1,2,3]))}
  if(perk(12)&&r.t-(r.last||0)>4&&(r.t|0)!==((r.t-dt)|0))restore(1)
  if(r.heal&&(r.heal=Math.max(0,r.heal-dt))===0)restore(21*(hot(9)?2:1)*(perk(10)?2:1))
@@ -664,6 +816,8 @@ function tick(dt){
  }
  }
  }
+ // An arriving enemy invalidates the extraction even if killed by a later shot in this tick.
+ checkExtraction()
  for(let b of r.shots){
  const travel=Math.max(0,Math.min(dt,b.life)),dx=b.vx*travel,dy=b.vy*travel
  b.life-=dt
@@ -685,6 +839,8 @@ function tick(dt){
  }
  }
  r.foes=r.foes.filter(e=>e.hp>0);r.shots=r.shots.filter(b=>b.life>0);fx=fx.filter(f=>(f.life-=dt)>0)
- if(r.dead)end(false,'Критическое ранение')
+ if(r.dead)return end(false,'Критическое ранение')
+ // Resolve enemy attacks and all projectile impacts before allowing the final extraction tick.
+ if(checkExtraction()&&(r.extract-=dt)<=0){if(r.log)inc(r.bag,236+r.z);return end(true,'На борту')}
 }
 

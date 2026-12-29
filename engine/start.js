@@ -299,7 +299,15 @@ function inputs(){
   press.timer=setTimeout(()=>{if(hold[k]===press&&view==='raid'&&!menu&&r){press.long=true;setQuickMenu(k==='KeyQ'?'weapon':'medical')}},260)
   return
  }
- if(k==='Escape'&&view==='raid'){cancelHold();click(menu==='Пауза'?'close':'pause');return}
+ if(k==='Escape'&&view==='raid'){
+  cancelHold()
+  if(menu==='Резонанс')click('hide-resonance')
+  else if(menu)click('close')
+  else if(quickMenu)closeQuickMenu()
+  else if(big){big=false;keys={};stick={};mouse={};fire=false}
+  else click('pause')
+  return
+ }
  if(quickMenu){if(k==='Tab'){closeQuickMenu()}else if(['Digit1','Digit2','Digit3'].includes(k)){const j=Number(k.slice(-1))-1;if(quickMenu==='weapon')click('KeyWeapon:'+['gun','alt','fists'][j]);else {const option=medicalOptions()[j];if(option)click('med-choice:'+option.id)}}return}
 
  if(k==='Escape'||k==='Tab'){

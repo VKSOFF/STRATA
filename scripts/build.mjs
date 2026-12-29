@@ -1,7 +1,7 @@
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const file = name => new URL('../'+name, import.meta.url);
-const engines = ['itemart', 'data', 'action', 'paint', 'ui', 'start'];
+const engines = ['itemart', 'data', 'action', 'biomes', 'paint', 'ui', 'start'];
 const content = await Promise.all(engines.map(name => readFile(file('engine/'+name+'.js'))));
 const assets = (await readdir(file('public/'))).filter(name=>name!=='game.js'&&name!=='version.json').sort();
 const hash = createHash('sha256');

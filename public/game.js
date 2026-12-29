@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.12","build":"df4fcd832880a1e6c1f9"};
+window.STRATA_BUILD={"version":"0.9.13","build":"495c0bcb132c6e7afd26"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -643,7 +643,7 @@ function migrateSuitState(state){
  }
  for(const b of a.boxes||[]){b.i=canonicalItem(b.i);migrateSuitCounts(b.items);migrateSuitCounts(b.native)}
 }
-const maps='Жилой сектор|Грузовой терминал|Северный лес|Буровой комплекс|Обогатительная фабрика|Военный аэродром|Подземная лаборатория|Реакторный комплекс|Сверхглубокая шахта|Орбитальная станция'.split('|')
+const maps='Жилой сектор|Грузовой терминал|Споровая долина|Буровой комплекс|Обогатительная фабрика|Военный аэродром|Подземная лаборатория|Реакторный комплекс|Сверхглубокая шахта|Орбитальная станция'.split('|')
 const stories=['В посёлке все часы остановились в 04:17. Последняя смена увела детей к терминалу.','Медицинские контейнеры с людьми отправили в лес. Получатель засекречен.','В корнях деревьев слышен сигнал. На коре выжжены номера скважин.','Из скважины прозвучал голос диспетчера, погибшего за год до аварии.','Кристаллы записывают нервные импульсы. Образцы забрали военные.','Пилоты вскрыли лабораторию, узнав, что приказ об эвакуации поддельный.','Тысячи людей погружены в сон. Машины приняли их общую память за командира.','Если разомкнуть контур реактора, сигнал пробуждения дойдёт до шахты.','Ядро передало код возврата. Осталось включить передатчик на орбите.','Внизу снова идут часы. В эфире звучат имена проснувшихся. Колония жива.']
 const floors=[1,1,1,2,2,1,4,2,6,3],bossNames=['Проходчик','Часовой','Матка','Командир'],maxhp=[35,85,70,50,50,65,65],parts=['Голова','Грудь','Живот','Левая рука','Правая рука','Левая нога','Правая нога']
 const skills=['Спринт +18%','Силы +35','Ноша +8 кг','Рывок дешевле на 50%','Перезарядка −25%','Урон +12%','Патроны +50%','Первый удар +50%','Щит +20','Лечение ×2','Одно воскрешение','Защита от взрывов','Шаги тише','Маскировка ночью','Тихий выстрел','Тень после рывка','Износ вдвое ниже','Детали в ящиках','Взлом шлюзов','Урон роботам +30%','Дальний сканер','Опыт за маяки ×2','Ещё один перевыбор','Взлёт быстрее на 3 с']
@@ -733,11 +733,60 @@ const price=(i,d=day())=>Math.ceil(D[canonicalItem(i)].price*(1+.14*Math.sin(can
 let keys={},stick={},mouse={},fire=false,hero={x:490,y:365},scene=[],fx=[],result='',big=false
 let W=3050,H=2150
 const home={x:270,y:1100},secret={x:2790,y:430},signal={x:2350,y:1480},names=['Гончая','Зонд','Старатель','Паук',...bossNames]
-const expandedWorld=()=>r?.world===2||r?.world===3
+const v4World=()=>r?.world===4
+const expandedWorld=()=>r?.world===2||r?.world===3||v4World()
+// Deliberately different colony districts: local site clusters and street/rail networks.
+const sectorProfiles=[
+ {style:'habitat',wet:false,industrial:false,density:650,props:[2,2,9,10,3],sites:[[2,3],[3.1,3],[6.5,2.4],[7.6,2.4],[3.3,7],[6.7,7]],clusters:[[2.5,3],[7,2.5],[5,7]],route:[[[1,4.2],[9,4.2]],[[4.8,1],[4.8,9]],[[1,8.2],[9,8.2]]]},
+ {style:'cargo',wet:false,industrial:true,density:595,props:[9,10,13,14,14,2],sites:[[2.1,2.1],[4.0,2.1],[6.1,2.1],[8.0,2.1],[2.1,7.6],[5,7.6],[8,7.6]],clusters:[[2.5,3.8],[5,3.8],[7.5,6.1]],route:[[[.8,5],[9.2,5]],[[1.0,3.4],[9,3.4]],[[1.0,6.6],[9,6.6]],[[5,1],[5,9]]]},
+ {style:'spore',wet:true,industrial:false,density:930,props:[0,2,2,3,3,13],sites:[[1.8,2.5],[2.5,7.4],[7.5,3.5],[8.2,8.2]],clusters:[[2,2],[2,5.5],[1.8,8.6],[7,2],[8,5],[7.7,8]],route:[[[1.2,1.3],[2.8,4],[1.2,7.3],[2.5,9]],[[8.8,1.0],[7,4.2],[8.5,7.3],[7,9]]]},
+ {style:'drilling',wet:true,industrial:false,density:690,props:[2,9,9,11,13],sites:[[2.1,2.2],[2.1,5],[2.1,8],[7.5,2.2],[7.5,7.5]],clusters:[[2.2,2.2],[2.2,5],[2.2,8],[7.5,2.2],[7.5,7.5]],route:[[[2.9,1],[2.9,9]],[[6.9,1],[6.9,9]],[[.8,5.1],[9.2,5.1]]]},
+ {style:'refinery',wet:true,industrial:true,density:760,props:[9,10,11,12,13,14],sites:[[1.8,2],[3,3.4],[1.8,7.4],[7,2],[8.3,3.5],[7.1,7.4]],clusters:[[2,3],[2,7],[7.5,3],[7.5,7]],route:[[[1,4.8],[3.6,4.8],[3.6,8.3],[1,8.3]],[[6.4,1.7],[9,1.7],[9,5.8],[6.4,5.8]],[[.9,5.5],[9.1,5.5]]]},
+ {style:'airfield',wet:false,industrial:true,density:440,props:[2,9,10,14],sites:[[1.6,2],[1.6,4.1],[1.6,6.1],[8.4,7.8]],clusters:[[1.5,2],[1.5,5],[8.5,8]],route:[[[4.5,.9],[4.5,9.1]],[[5.5,.9],[5.5,9.1]],[[1.8,2.8],[4.5,2.8]],[[5.5,7.7],[8.8,7.7]]]},
+ {style:'laboratory',wet:false,industrial:true,density:660,props:[9,10,12,13,14],sites:[[2.1,2.1],[5,2.1],[7.9,2.1],[2.1,5],[7.9,5],[2.1,7.9],[7.9,7.9]],clusters:[[2.3,2.3],[7.7,2.3],[2.3,7.7],[7.7,7.7]],route:[[[3.5,3.5],[6.5,3.5],[6.5,6.5],[3.5,6.5],[3.5,3.5]],[[5,.9],[5,9.1]],[[.9,5],[9.1,5]]]},
+ {style:'reactor',wet:true,industrial:true,density:770,props:[9,11,12,13,13,14],sites:[[1.6,3],[3.0,7.4],[7.0,2.5],[8.4,5.0],[7.0,8.0]],clusters:[[1.8,3.2],[3,7],[7,2.5],[8.3,5],[7,8]],route:[[[1,2],[3.4,2],[3.4,8],[1,8]],[[9,2],[6.6,2],[6.6,8],[9,8]],[[1,5.2],[9,5.2]]]},
+ {style:'mine',wet:false,industrial:false,density:810,props:[2,2,2,9,11,13],sites:[[2.1,8.1],[5,5],[8.2,2.2],[8.3,8.4]],clusters:[[1.6,1.6],[3.7,3.5],[6.4,6.4],[8.6,8.6],[1.4,7.8]],route:[[[.8,8.4],[3.4,6.5],[4.1,4.2],[6.6,3.2],[8.6,.9]],[[4.1,4.2],[7.2,6.3],[9.1,8.1]]]},
+ {style:'orbital',wet:false,industrial:true,density:635,props:[9,10,11,12,14],sites:[[1.8,5],[3.2,2.1],[6.8,2.1],[8.2,5],[5,8]],clusters:[[1.8,5],[3.2,2.1],[6.8,2.1],[8.2,5],[5,8]],route:[[[5,1],[8.5,3],[8.5,7],[5,9],[1.5,7],[1.5,3],[5,1]],[[5,1],[5,9]],[[1,5],[9,5]]]}
+]
+let routes=[],riverConfig=null,layoutFlipX=false,layoutFlipY=false,landing={x:380,y:1100},starterPoints=[]
+const zonePoint=(x,y)=>({x:x*480,y:y*480})
+function segmentDistance(x,y,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1),0,1)
+ return Math.hypot(x-a.x-t*dx,y-a.y-t*dy)
+}
+function nearRoute(x,y,margin){
+ return routes.some(path=>path.slice(1).some((b,i)=>segmentDistance(x,y,path[i],b)<margin))
+}
+function nearBridgeApproach(x,y,pad=0){return hasWater(r.z)&&bridges.some(v=>Math.abs(y-v)<50+pad&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+pad)}
+function configureV4(){
+ const rnd=seeded((r.mapSeed^0x7d37ac39)>>>0),profile=sectorProfiles[r.z]
+ layoutFlipX=rnd()<.5;layoutFlipY=rnd()<.5
+ const transform=(x,y)=>zonePoint(layoutFlipX?10-x:x,layoutFlipY?10-y:y)
+ riverConfig=profile.wet?{center:2400+(rnd()-.5)*410,amp:110+rnd()*90,frequency:.0019+rnd()*.00075,phase:rnd()*6.28,secondary:30+rnd()*30,width:86+rnd()*16}:null
+ bridges=profile.wet?[1240+Math.round(rnd()*460),3020+Math.round(rnd()*590)]:[]
+ const n=profile.wet?Math.floor(rnd()*2)*2:Math.floor(rnd()*4)
+ const edge=(side,t)=>side===0?{x:420,y:t}:side===1?{x:t,y:420}:side===2?{x:W-420,y:t}:{x:t,y:H-420}
+ Object.assign(home,edge(n,720+rnd()*3360));Object.assign(secret,edge((n+2)%4,720+rnd()*3360))
+ const dir=[{x:1,y:0},{x:0,y:1},{x:-1,y:0},{x:0,y:-1}][n]
+ landing={x:home.x+dir.x*128,y:home.y+dir.y*128}
+ starterPoints=[{x:landing.x+dir.x*150,y:landing.y+dir.y*150},{x:landing.x+dir.x*228-dir.y*85,y:landing.y+dir.y*228+dir.x*85}]
+ let objective={x:W-home.x,y:H-home.y}
+ for(let i=0;i<80;i++){
+  const q={x:600+rnd()*3600,y:600+rnd()*3600}
+  if(dist(q,home)>1950&&dist(q,secret)>600&&!riverDepth(q.x,q.y,r.z)&&!bridgeAt(q.x,q.y,r.z)){objective=q;break}
+ }
+ Object.assign(signal,objective)
+ routes=profile.route.map(path=>path.map(([x,y])=>{const q=transform(x,y);return {x:q.x+(rnd()-.5)*85,y:q.y+(rnd()-.5)*85}}))
+ const junctions=routes.flat()
+ for(const a of [home,landing,secret,signal]){const nearest=junctions.reduce((p,q)=>dist(a,p)<dist(a,q)?p:q);routes.push([{x:a.x,y:a.y},nearest])}
+ if(profile.wet)for(const y of bridges){const x=riverX(y);routes.push([{x:x-320,y},{x:x+320,y}])}
+}
 function setRaidWorld(){
  W=expandedWorld()?4800:3050;H=expandedWorld()?4800:2150
- Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
+ if(v4World()){configureV4();return}
+ Object.assign(home,{x:270,y:1100});Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
  Object.assign(signal,expandedWorld()?{x:3730,y:3690}:{x:2350,y:1480})
+ routes=[];riverConfig=null;layoutFlipX=layoutFlipY=false;bridges=[1560,3180];landing={x:380,y:1100};starterPoints=[{x:526,y:1100},{x:654,y:1008}]
 }
 let buildings=[],relief=[],propIndex,propIndexSource,sceneWorld
 const broadphase=180
@@ -752,7 +801,37 @@ function mapIndex(){
  }
 }
 function seeded(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function buildV4Landscape(){
+ const p=sectorProfiles[r.z],rnd=seeded((r.mapSeed^0xefe59741)>>>0)
+ // seed chooses mirrored orientations independently of landmark location
+ const point=(x,y)=>zonePoint(layoutFlipX?10-x:x,layoutFlipY?10-y:y)
+ const goals=[home,secret,signal,landing,...starterPoints]
+ const valid=(x,y,w,h)=>x>240&&x<W-240&&y>240&&y<H-240&&
+  goals.every(a=>dist(a,{x,y})>Math.max(300,w*.7))&&
+  buildings.every(b=>Math.abs(x-b.x)>(w+b.w)/2+95||Math.abs(y-b.y)>(h+b.h)/2+100)&&
+  (!p.wet||Math.abs(x-riverX(y))>riverWidth()+w/2+100)&&!nearRoute(x,y,Math.min(w,h)*.47)
+ buildings=[]
+ for(let i=0;i<p.sites.length;i++){
+  const base=point(...p.sites[i]),w=210+Math.round(rnd()*95),h=150+Math.round(rnd()*65)
+  for(let n=0;n<65;n++){
+   const x=base.x+(rnd()-.5)*(n<20?400:1500),y=base.y+(rnd()-.5)*(n<20?400:1500)
+   if(valid(x,y,w,h)){buildings.push({x,y,w,h,variant:(r.z+i)%4});break}
+  }
+ }
+ for(let n=0;n<100&&buildings.length<3;n++){
+  const x=400+rnd()*4000,y=400+rnd()*4000
+  if(valid(x,y,260,184))buildings.push({x,y,w:260,h:184,variant:(r.z+n)%4})
+ }
+ const clusters=p.clusters.map(([x,y])=>point(x,y))
+ relief=[]
+ for(let i=0;i<(p.industrial?8:17);i++){
+  const q=clusters[i%clusters.length],x=clamp(q.x+(rnd()-.5)*820,250,W-250),y=clamp(q.y+(rnd()-.5)*820,250,H-250)
+  if(goals.some(a=>dist(a,{x,y})<190)||buildings.some(b=>insideBuilding(x,y,b,95)))continue
+  relief.push({x,y,rx:160+rnd()*210,ry:115+rnd()*120,phase:rnd()*8,kind:(r.z+i)%6})
+ }
+}
 function buildLandscape(){
+ if(v4World())return buildV4Landscape()
  // Do not store scenery in the save: positions are fixed by sector + the raid's world version.
  const rand=seeded(826+r.z*51)
  const sites=[r.world===3?[815,1115,238,166]:[872,1335,238,166],[1770,2860,292,204],[3060,1980,276,184],[4070,3370,326,222],[3460,960,250,176]]
@@ -776,21 +855,34 @@ function terrain(){
   scene=scene.filter(a=>!footprints[a.k]||[home,secret,signal,...r.boxes].every(b=>dist(a,b)>Math.max(b===home||b===secret?170:85,a.w*.7)))
  }else{
   buildLandscape()
-  const rnd=seeded(71+r.z*126),goals=[home,secret,signal,...r.boxes.filter(a=>!a.drop)]
+  const rnd=seeded(v4World()?(r.mapSeed^0x5812f36b)>>>0:71+r.z*126),goals=[home,secret,signal,...(v4World()?[landing]:[]),...r.boxes.filter(a=>!a.drop)]
   const add=(x,y,k,w)=>{
    if(x<85||y<85||x>W-85||y>H-85||goals.some(a=>dist(a,{x,y})<Math.max(a===home||a===secret?195:96,w*.85)))return
    if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+96&&Math.abs(y-b.y)<b.h/2+116))return
    if(riverDepth(x,y,r.z)||bridgeAt(x,y,r.z))return
-   if(footprints[k]&&r.z<6&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
+   if(v4World()&&nearRoute(x,y,52+w*.34))return
+   if(footprints[k]&&hasWater(r.z)&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
    scene.push({x,y,k,w})
   }
-  for(let i=0;i<1040;i++){
-   const x=rnd()*W,y=rnd()*H,k=i<24?9+(i+r.z)%4:i<443?(r.z>=6?13+i%2:rnd()<.77?0:1):i<578?2:3
-   add(x,y,k,(k>=9?(i<24?188:78):[106,116,85,42][k])*(.75+rnd()*.48))
-  }
-  for(const a of relief)for(let i=0;i<5;i++){
-   const t=a.phase+i*.41
-   add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
+  if(v4World()){
+   const p=sectorProfiles[r.z],clusters=p.clusters.map(([x,y])=>[layoutFlipX?10-x:x,layoutFlipY?10-y:y])
+   for(let i=0;i<p.density;i++){
+    const q=clusters[i%clusters.length],clustered=i%5!==0
+    const x=clustered?q[0]*480+(rnd()-.5)*1450:rnd()*W,y=clustered?q[1]*480+(rnd()-.5)*1450:rnd()*H
+    // More mechanical ruins and rock clusters; only alien spore fields retain flora silhouettes.
+    const k=p.props[Math.floor(rnd()*p.props.length)],base=k>=9?(i%9===0?152:72):[90,98,80,40][k]
+    add(x,y,k,base*(.72+rnd()*.56))
+   }
+   for(const a of relief)for(let i=0;i<5;i++){const t=a.phase+i*.58;add(a.x+Math.cos(t)*a.rx*.85,a.y+Math.sin(t)*a.ry*.72,p.industrial?13:2,75+rnd()*40)}
+  }else{
+   for(let i=0;i<1040;i++){
+    const x=rnd()*W,y=rnd()*H,k=i<24?9+(i+r.z)%4:i<443?(r.z>=6?13+i%2:rnd()<.77?0:1):i<578?2:3
+    add(x,y,k,(k>=9?(i<24?188:78):[106,116,85,42][k])*(.75+rnd()*.48))
+   }
+   for(const a of relief)for(let i=0;i<5;i++){
+    const t=a.phase+i*.41
+    add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
+   }
   }
  }
  mapIndex();sceneWorld=r;nextRouteAt=0
@@ -1001,35 +1093,62 @@ function leaveToBox(chosen){
  }
  return {moved,notice:remaining?(moved?'Оставлено: '+moved+' · Осталось: '+remaining+' (нет места в контейнере)':'В контейнере не хватает места'):moved?'Оставлено: '+moved:''}
 }
-function launch(mode){
+function launch(mode,world=4,mapSeed=(Math.random()*4294967296)>>>0){
  quickMenu='';pausedRaidUI=null
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,world:3,deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world,...(world===4?{mapSeed:mapSeed>>>0}:{}),deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
  if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
  }
  for(let i of [g.gun,g.alt])if(i!=null){let a=gun(i,g);r.mag[i]=a.clip;r.ammo[i]=a.clip*(hot(6)?9:6)}
- setRaidWorld();buildLandscape()
- let rand=seeded(78+r.z*19)
- function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,Math.random,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
- box(526,1100,4,mode===0?0:157);box(654,1008,6,120);box(signal.x,signal.y,15,236+r.z)
+ setRaidWorld();Object.assign(r,landing);buildLandscape()
+ let rand=seeded(v4World()?(r.mapSeed^0x3c421a35)>>>0:78+r.z*19),lootRand=v4World()?seeded((r.mapSeed^0x18bf23)>>>0):Math.random
+ function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,lootRand,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
+ box(starterPoints[0].x,starterPoints[0].y,4,mode===0?0:157);box(starterPoints[1].x,starterPoints[1].y,6,120);box(signal.x,signal.y,15,236+r.z)
  // Guaranteed loot in the buildings, with fewer scattered boxes. Raid loot never respawns.
- for(let i=0;i<buildings.length;i++){const b=buildings[i];box(b.x+(i%2?-44:42),b.y-26,i===0?6:i%2?4:5,null,true)}
- for(let i=0,attempt=0;i<19&&attempt++<130;){
+ const indoorRand=seeded((r.mapSeed^0x543c7d91)>>>0)
+ for(let i=0;i<buildings.length;i++){
+  const b=buildings[i],k=i===0?6:i%2?4:5
+  if(!v4World()){box(b.x+(i%2?-44:42),b.y-26,k,null,true);continue}
+  // Three wall positions and a free-standing case; keep feet inside the walkable room.
+  const kind=i===0?Math.floor(indoorRand()*2):(i+Math.floor(indoorRand()*4))%4
+  let x=b.x+(indoorRand()-.5)*b.w*.42,y=b.y+(indoorRand()-.5)*b.h*.32,lean=0
+  if(kind===0||kind===1){
+   const side=kind===0?-1:1
+   x=b.x+side*(b.w/2-27-indoorRand()*5)
+   y=b.y-b.h*.20+(indoorRand()-.5)*b.h*.30
+   lean=side*(.10+indoorRand()*.06)
+  }else if(kind===2)y=b.y-b.h/2+49+indoorRand()*7
+  box(x,y,k,null,true)
+  if(lean)r.boxes.at(-1).lean=lean
+ }
+ for(let i=0,attempt=0;i<(v4World()?24-buildings.length:19)&&attempt++<(v4World()?500:130);){
   const x=460+rand()*(W-680),y=190+rand()*(H-380)
   if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+100&&Math.abs(y-b.y)<b.h/2+100))continue
-  if([home,secret,...r.boxes].some(b=>dist(b,{x,y})<170)||bridgeAt(x,y,r.z))continue
+  if([home,secret,...(v4World()?[landing]:[]),...r.boxes].some(b=>dist(b,{x,y})<170)||bridgeAt(x,y,r.z)||(v4World()&&nearBridgeApproach(x,y,70)))continue
   box(x,y,i%6===0?5:i%6===2?6:4,null,true);i++
  }
- for(let i=0;i<42;i++){
-  const x=1040+Math.random()*(W-1220),y=140+Math.random()*(H-280)
-  if(!buildings.some(b=>insideBuilding(x,y,b,30)))spawn(x,y,i%4)
+ if(v4World()){
+  for(let i=0,tries=0;i<42&&tries++<300;){
+   const x=220+rand()*(W-440),y=220+rand()*(H-440)
+   if(dist({x,y},home)<600||buildings.some(b=>insideBuilding(x,y,b,30))||bridgeAt(x,y,r.z))continue
+   spawn(x,y,i%4);i++
+  }
+  let boss={x:signal.x+210,y:signal.y}
+  for(let i=0;i<24;i++){const a=i*Math.PI/12,q={x:signal.x+Math.cos(a)*235,y:signal.y+Math.sin(a)*235};if(q.x>90&&q.y>90&&q.x<W-90&&q.y<H-90&&!buildings.some(b=>insideBuilding(q.x,q.y,b,30))&&!bridgeAt(q.x,q.y,r.z)){boss=q;break}}
+  spawn(clamp(boss.x,90,W-90),clamp(boss.y,90,H-90),4+r.z%4)
+  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(clamp(signal.x+(rand()-.5)*500,90,W-90),clamp(signal.y+(rand()-.5)*500,90,H-90),2);r.foes.at(-1).tag=e.tag}
+ }else{
+  for(let i=0;i<42;i++){
+   const x=1040+Math.random()*(W-1220),y=140+Math.random()*(H-280)
+   if(!buildings.some(b=>insideBuilding(x,y,b,30)))spawn(x,y,i%4)
+  }
+  spawn(3580,3430,4+r.z%4)
+  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
  }
- spawn(3580,3430,4+r.z%4)
- for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
- terrain();for(const e of r.foes)clearSpawn(e);discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
+ terrain();for(const e of r.foes)clearSpawn(e);discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell(v4World()?'Новая экспедиция · места эвакуации отмечены на карте':'Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
 // Keep equipped slots stable across switching; old raids used the primary slot as the active hand.
 function activeWeaponSlot(a=r){
@@ -1046,7 +1165,44 @@ function cycleWeapon(){
  const available=['gun','alt','fists'].filter(k=>k==='fists'||r.g[k]!=null)
  selectWeapon(available[(available.indexOf(activeWeaponSlot())+1)%available.length])
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>insideExit('home')?home:insideExit('secret')?secret:null
+const exitId=point=>point===home?'home':point===secret?'secret':null
+const exitCenter=id=>id==='home'?home:id==='secret'?secret:null
+const exitRadius=id=>id==='home'?115:105
+function insideExit(id,actor=r){const center=exitCenter(id);return !!center&&!!actor&&dist(center,actor)<exitRadius(id)}
+function enemiesAtExit(id){return !!r&&r.foes.some(e=>e.hp>0&&insideExit(id,e))}
+function refreshExitLock(){
+ if(r?.extractLock&&!insideExit(r.extractLock)){delete r.extractLock;save()}
+}
+function interruptExtraction(message,id=r.extractSite||exitId(exitPoint())){
+ const active=!!r.extract
+ r.extract=0;delete r.extractSite
+ if(id&&insideExit(id))r.extractLock=id
+ tell(message+(r.extractLock?' · выйди из круга и вернись':''))
+ if(active||r.extractLock)save()
+}
+function checkExtraction(){
+ refreshExitLock()
+ if(!r.extract)return false
+ const id=r.extractSite||exitId(exitPoint())
+ if(!id||!insideExit(id)){interruptExtraction('Взлёт отменён: пилот покинул круг',id);return false}
+ r.extractSite=id
+ if(enemiesAtExit(id)){interruptExtraction('Взлёт отменён: враг в круге',id);return false}
+ return true
+}
+function startExtraction(site){
+ const id=exitId(site)
+ refreshExitLock()
+ if(!id||!insideExit(id)||r.extract)return
+ if(r.extractLock===id)return tell('Сначала выйди из круга и вернись')
+ if(enemiesAtExit(id)){interruptExtraction('В зоне эвакуации есть враги',id);return}
+ if(site===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
+ r.extract=(site===home?9:5)-(hot(23)?3:0);r.extractSite=id;beep(290);save()
+}
+function extractionHint(site){
+ const id=exitId(site)
+ return r.extractLock===id?'Выйди из круга и вернись':enemiesAtExit(id)?'В круге враги · эвакуация недоступна':'[E]  Эвакуация'
+}
 function end(win,cause){
  quickMenu='';pausedRaidUI=null
  let a=r,kept=win?ids(a.bag):a.secure||[]
@@ -1074,20 +1230,19 @@ function offer(show=!menu&&!quickMenu){
  let pair=combos.find(([x,y])=>perk(x)!==perk(y))
  if(pair&&Math.random()<.75)list.push(perk(pair[0])?pair[1]:pair[0])
  while(list.length<Math.min(3,pool.length))list.push(pick(pool.filter(i=>!list.includes(i))))
- r.options=list;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
+ r.options=list;delete r.optionsHidden;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
 }
 function interact(){
  if(!r||menu)return
  let a=nearby(),b=exitPoint()
+ if(b&&(!a||dist(a,r)>=36||r.extract))return startExtraction(b)
  if(a){
  if(a.k===15){r.log=true;a.taken=true;r.loot++;beep(740);tell('+ '+D[a.i].name);gain(hot(21)?6:3);save();return}
  a.mapSeen=true;boxItems(a);s={box:r.boxes.indexOf(a)};menu='Контейнер';drawUI();save()
- }else if(b){
- if(b===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
- if(!r.extract){r.extract=(b===home?9:5)-(hot(23)?3:0);spawn(r.x+(b===home?380:-380),r.y+160,2);beep(290)}
  }
 }
 function damage(n){
+ if(n>0&&r.extract)interruptExtraction('Взлёт прерван попаданием')
  if(r.roll>0||r.jump>.2||r.hit>0)return
  let j=pick([0,1,1,1,2,2,3,4,5,6]);n=Math.ceil(n*(perk(16)?1.25:1));let absorbed=Math.min(n,r.armor)
  r.armor-=absorbed;r.hit=.38;r.last=r.t;beep(79,.17)
@@ -1208,7 +1363,7 @@ function worldPenetration(x,y,radius=8){
  }
  for(const a of r?.boxes||[]){
   if(a.k===15||Math.abs(x-a.x)>36||Math.abs(y-a.y)>28)continue
-  const size=ordinaryBoxWidth(),rx=size*19/54+radius,ry=size*12/54+radius
+  const size=ordinaryBoxWidth(a),rx=size*19/54+radius,ry=size*12/54+radius
   depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+size*4/54)/ry))*Math.min(rx,ry))
  }
  return depth
@@ -1344,10 +1499,7 @@ function tick(dt){
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
  for(let k of ['cd','flash','hit','roll','jump','cool','noise','fast','hide'])r[k]=Math.max(0,(r[k]||0)-dt)
- if(r.extract){
- if(!exitPoint()){r.extract=0;tell('Взлёт отменён')}
- else if((r.extract-=dt)<=0){if(r.log)inc(r.bag,236+r.z);return end(true,'На борту')}
- }
+ checkExtraction()
  if(r.t>=r.event){r.event+=Math.max(15,48-r.t/24);spawn(clamp(r.x+(Math.random()<.5?410:-410),60,W-60),clamp(r.y+pick([-220,220]),90,H-90),pick([0,1,2,3]))}
  if(perk(12)&&r.t-(r.last||0)>4&&(r.t|0)!==((r.t-dt)|0))restore(1)
  if(r.heal&&(r.heal=Math.max(0,r.heal-dt))===0)restore(21*(hot(9)?2:1)*(perk(10)?2:1))
@@ -1395,6 +1547,8 @@ function tick(dt){
  }
  }
  }
+ // An arriving enemy invalidates the extraction even if killed by a later shot in this tick.
+ checkExtraction()
  for(let b of r.shots){
  const travel=Math.max(0,Math.min(dt,b.life)),dx=b.vx*travel,dy=b.vy*travel
  b.life-=dt
@@ -1416,9 +1570,300 @@ function tick(dt){
  }
  }
  r.foes=r.foes.filter(e=>e.hp>0);r.shots=r.shots.filter(b=>b.life>0);fx=fx.filter(f=>(f.life-=dt)>0)
- if(r.dead)end(false,'Критическое ранение')
+ if(r.dead)return end(false,'Критическое ранение')
+ // Resolve enemy attacks and all projectile impacts before allowing the final extraction tick.
+ if(checkExtraction()&&(r.extract-=dt)<=0){if(r.log)inc(r.bag,236+r.z);return end(true,'На борту')}
 }
 
+// STRATA v4: original extraterrestrial terrain, colony equipment, and industrial landmarks.
+// All assets are tiny procedural pixel surfaces, cached per material and seed. No collision or save changes.
+const alienWorld=()=>r?.world===4
+const alienThemes=[
+ {name:'Гелиос',material:'regolith',base:[65,48,92],low:[32,30,55],high:[112,78,135],accent:'#bba4ff',light:'#ead4ff',dark:'#28213f',wall:'#78728c',roof:'#a4a0b9',water:['#baadf2','#6765a0','#3d406c'],prop:'blade',building:'ЖИЛОЙ МОДУЛЬ'},
+ {name:'Причал',material:'freight',base:[108,80,54],low:[58,44,41],high:[166,126,76],accent:'#ffc76d',light:'#ffe5a7',dark:'#44333a',wall:'#9f7849',roof:'#c19d62',water:['#ffe5b1','#95734b','#604b4d'],prop:'cargo',building:'ГРУЗОВОЙ АНГАР'},
+ {name:'Споры',material:'mycelium',base:[29,65,66],low:[13,33,45],high:[58,104,97],accent:'#75f9e3',light:'#afffec',dark:'#173040',wall:'#566e83',roof:'#91b5bd',water:['#89fbe6','#327e88','#204961'],prop:'fungus',building:'БИОСТАНЦИЯ'},
+ {name:'Рифт',material:'basalt',base:[98,47,51],low:[39,25,40],high:[157,80,62],accent:'#ff8a55',light:'#ffc481',dark:'#432a35',wall:'#98634e',roof:'#bb8765',water:['#e9ad83','#a65e67','#533750'],prop:'vent',building:'БУРЕНИЕ'},
+ {name:'Солончак',material:'salt',base:[121,130,133],low:[69,80,101],high:[183,192,185],accent:'#7ff3dd',light:'#f1f8d8',dark:'#3c5165',wall:'#a0b4b1',roof:'#c9d8c6',water:['#e2fcdc','#52a9a0','#306c79'],prop:'salt',building:'ОЧИСТКА'},
+ {name:'Буря',material:'ash',base:[79,80,91],low:[38,43,60],high:[127,124,130],accent:'#ffe394',light:'#eef5ff',dark:'#333747',wall:'#797d8f',roof:'#b1b8c2',water:['#c9e6ff','#617482','#344957'],prop:'radar',building:'АНГАР АЭРОДРОМА'},
+ {name:'Криос',material:'lab',base:[68,96,112],low:[36,60,78],high:[121,161,173],accent:'#80ffed',light:'#d4f9ff',dark:'#243e51',wall:'#8bb5c0',roof:'#c6e2e5',water:['#aef7ff','#549caf','#286779'],prop:'pod',building:'ЛАБОРАТОРИЯ'},
+ {name:'Ядро',material:'reactor',base:[45,45,57],low:[20,23,36],high:[83,75,78],accent:'#ffbf52',light:'#fff09d',dark:'#272737',wall:'#77726c',roof:'#a49d83',water:['#fff3a0','#c19a55','#735343'],prop:'coil',building:'РЕАКТОРНЫЙ БЛОК'},
+ {name:'Глубина',material:'ore',base:[51,43,75],low:[24,24,46],high:[99,70,130],accent:'#e197ff',light:'#facdff',dark:'#302640',wall:'#6e627e',roof:'#9682a9',water:['#e6bfff','#8a61b2','#513b83'],prop:'crystal',building:'ШАХТНЫЙ УЗЕЛ'},
+ {name:'Надир',material:'orbital',base:[43,64,100],low:[17,27,51],high:[86,123,164],accent:'#82cfff',light:'#e5f4ff',dark:'#1d3357',wall:'#7291b5',roof:'#a1bfdc',water:['#c5e9ff','#6299c8','#394d80'],prop:'solar',building:'ОРБИТАЛЬНЫЙ МОДУЛЬ'}
+]
+const alienTheme=z=>alienThemes[z]||alienThemes[0]
+const alienTiles=new Map(),alienSprites=new Map()
+const aHash=(x,y,n=0)=>{let a=(Math.imul(x+173,374761393)^Math.imul(y+963,668265263)^Math.imul(n+29,1274126177))>>>0;a=Math.imul(a^(a>>>13),1274126177);return ((a^(a>>>16))>>>0)/4294967296}
+const aSmooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)}
+function aNoise(x,y,k,n=0){
+ const X=Math.floor(x/k),Y=Math.floor(y/k),u=aSmooth(x/k-X),v=aSmooth(y/k-Y)
+ const A=aHash(X,Y,n)*(1-u)+aHash(X+1,Y,n)*u,B=aHash(X,Y+1,n)*(1-u)+aHash(X+1,Y+1,n)*u
+ return A*(1-v)+B*v
+}
+const aMix=(a,b,v)=>a.map((q,i)=>Math.round(q+(b[i]-q)*v))
+const aMod=(x,p)=>(x%p+p)%p
+const aRGB=a=>'rgb('+a.join(',')+')'
+function alienGroundTile(tx,ty,z){
+ const seed=(r?.mapSeed||0)>>>0,key=[seed,z,tx,ty].join(':')
+ if(alienTiles.has(key)){const old=alienTiles.get(key);alienTiles.delete(key);alienTiles.set(key,old);return old}
+ const T=alienTheme(z),n=104,step=4,tile=surface(n),ctx=tile.getContext('2d'),img=ctx.createImageData(n,n),p=img.data
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const x=tx+(i+.5)*step,y=ty+(j+.5)*step,h=aNoise(x,y,145,seed+z*13),f=aNoise(x,y,39,seed+6),g=aHash(Math.floor(x/4),Math.floor(y/4),seed+11)
+  const v=.63*h+.27*f+.1*g;let color=aMix(T.low,T.high,v),mark=0
+  if(z===0){ // Wind-scoured violet regolith: pits, crystalline flecks and wind ripples.
+   const cellX=Math.floor(x/174),cellY=Math.floor(y/174)
+   const dx=aMod(x,174)-87+(aHash(cellX,cellY,seed)-.5)*58,dy=aMod(y,174)-87+(aHash(cellX,cellY,seed+1)-.5)*58
+   const radius=22+36*aHash(cellX,cellY,seed+2),d=Math.hypot(dx,dy),rim=Math.abs(d-radius)
+   if(rim<5)color=aMix(color,dy<0?T.high:T.low,.5);else if(d<radius)color=aMix(color,T.low,.20)
+   if(g>.967)color=aMix(color,[174,144,195],.54)
+   if(Math.sin(x*.12+y*.044+h*12)>.95)color=aMix(color,T.low,.16)
+  }else if(z===1){ // Cargo yard: repeating hardstand slabs, joints, grit and occasional bolts.
+   const u=aMod(x,104),w=aMod(y,104),bay=aHash(Math.floor(x/104),Math.floor(y/104),seed+2)
+   color=aMix(color,[132,115,97],bay*.36+.17)
+   if(u<4||w<4)color=aMix(color,T.low,.58)
+   if((u<10||u>96)&&(w<10||w>96))color=aMix(color,[203,165,105],.33)
+   if(g>.93)color=aMix(color,[198,148,80],.24)
+  }else if(z===2){ // Mycelium: fine branching veins, clustered spores, no terrestrial grass.
+   const lace=Math.abs(Math.sin(x*.045+h*8)+Math.sin(y*.037+f*7))
+   if(lace<.15)color=aMix(color,[65,139,134],.36)
+   if(g>.97&&f>.36)color=aMix(color,[120,217,180],.68)
+   if(v<.35)color=aMix(color,[24,43,76],.42)
+  }else if(z===3){ // Rust-red fissured basalt, stratified mineral sheets and lit hairline cracks.
+   const fault=Math.abs(Math.sin(x*.023+y*.031+h*9)+.8*Math.sin(x*.012-y*.038+f*6))
+   if(fault<.12)color=aMix(color,T.low,.68)
+   if(fault<.038&&h>.57)color=aMix(color,[246,132,65],.70)
+   const band=Math.sin(y*.17+x*.034+f*3);if(band>.84)color=aMix(color,[164,96,69],.36)
+  }else if(z===4){ // Evaporite: tessellated salt crust with delicate pale crystal network.
+   const cell=72,CX=Math.floor(x/cell),CY=Math.floor(y/cell)
+   let one=Infinity,two=Infinity
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=CX+dx,Y=CY+dy,kx=(X+aHash(X,Y,seed+19))*cell,ky=(Y+aHash(X,Y,seed+20))*cell,d=Math.hypot(x-kx,y-ky);if(d<one){two=one;one=d}else if(d<two)two=d}
+   color=aMix(color,[158,172,166],.28)
+   if(two-one<4)color=aMix(color,[75,96,110],.60)
+   if(g>.92)color=aMix(color,[216,224,202],.45)
+  }else if(z===5){ // Airfield ash: long wind grooves and compact dark asphalt islands.
+   const stripe=Math.sin(x*.025+y*.145+h*4)
+   if(stripe>.76)color=aMix(color,T.high,.22)
+   if(g>.95)color=aMix(color,[163,155,146],.24)
+   if(aNoise(x,y,250,seed+38)>.66)color=aMix(color,[53,62,75],.32)
+  }else if(z===6){ // Sterile laboratory ceramic floor; fine blue seams and luminous service conduits.
+   const X=Math.floor(x/96),Y=Math.floor(y/96),u=aMod(x,96),w=aMod(y,96)
+   color=aMix(T.low,T.high,.68+.13*aHash(X,Y,seed))
+   if(u<4||w<4)color=aMix(color,T.dark==null?T.low:[29,49,66],.7)
+   if(u>80&&u<92&&w>80)color=aMix(color,[97,213,218],.60)
+   if(aMod(x,384)<8)color=aMix(color,[56,176,178],.5)
+  }else if(z===7){ // Black reactor floor: slotted steel grate, conduits, bronze hazard accents.
+   const u=aMod(x,76),w=aMod(y,76)
+   color=aMix(T.low,T.high,.40+.20*f)
+   if(u<4||w<4)color=aMix(color,T.low,.8)
+   else if(aMod(x,12)<4&&w>12&&w<64)color=aMix(color,[15,24,35],.62)
+   if(aMod(y,228)<8)color=aMix(color,[173,115,54],.68)
+  }else if(z===8){ // Ancient violet rock, glittering ore seams and slate laminae.
+   const fault=Math.abs(Math.sin(y*.073+x*.04+h*6)+Math.sin(x*.031-y*.027+f*7)*.7)
+   if(fault<.14)color=aMix(color,[29,25,50],.72)
+   if(fault<.047&&h>.47)color=aMix(color,[193,124,218],.68)
+   if(g>.975)color=aMix(color,[216,172,235],.46)
+  }else{ // Orbital pressure hull: staggered bevel panels and service circuitry.
+   const row=Math.floor(y/88),u=aMod(x+(row%2)*64,128),w=aMod(y,88),X=Math.floor((x+(row%2)*64)/128)
+   color=aMix(T.low,T.high,.42+.17*aHash(X,row,seed))
+   const bevel=Math.min(u,w,128-u,88-w)
+   if(bevel<4)color=aMix(color,T.low,.84);else if(bevel<8)color=aMix(color,[132,164,188],.30)
+   if(w>12&&w<20&&u>96&&u<115)color=aMix(color,[88,205,235],.57)
+   if(u>20&&u<92&&w>42&&w<75&&aHash(X,row,seed+5)>.74)color=aMix(color,[23,48,94],.6)
+  }
+  if(z>=6){const abrasion=(g-.5)*12+(f-.5)*9;color=color.map(q=>Math.round(clamp(q+abrasion,0,255)));if(g>.985)color=aMix(color,T.high,.32)}
+  const at=(j*n+i)*4;p[at]=color[0];p[at+1]=color[1];p[at+2]=color[2];p[at+3]=255
+ }
+ ctx.putImageData(img,0,0);alienTiles.set(key,tile);if(alienTiles.size>90)alienTiles.delete(alienTiles.keys().next().value);return tile
+}
+function drawAlienRoutes(x,y,w,h,z){
+ if(typeof routes==='undefined'||!Array.isArray(routes))return
+ const T=alienTheme(z),width=z===5?116:z===1?78:z===6||z===7||z===9?64:46
+ for(const route of routes){
+  if(!Array.isArray(route))continue
+  for(let i=1;i<route.length;i++){
+   const a=route[i-1],b=route[i]
+   if(Math.max(a.x,b.x)<x-width||Math.min(a.x,b.x)>x+w+width||Math.max(a.y,b.y)<y-width||Math.min(a.y,b.y)>y+h+width)continue
+   const stroke=(color,lineWidth)=>{c.strokeStyle=color;c.lineWidth=lineWidth;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()}
+   c.lineCap='butt';stroke(T.dark+'aa',width+8);stroke(z===5?'#404858':z===1?'#79664f':z===6?'#466b7b':z===9?'#273f67':T.dark+'a0',width)
+   if(z===5||z===1||z===6||z===7||z===9||z===8){
+    const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)
+    if(len>0){
+     for(let q=12;q<len;q+=z===5?64:36){const xx=a.x+dx*q/len,yy=a.y+dy*q/len
+      if(xx<x-15||xx>x+w+15||yy<y-15||yy>y+h+15)continue
+      c.save();c.translate(xx,yy);c.rotate(Math.atan2(dy,dx));rect(-10,-2,20,4,T.accent+'ab');c.restore()
+     }
+    }
+   }
+  }
+ }
+ c.lineCap='butt'
+}
+// Pixel kit: line, beveled poly, modular tanks/vents, and original alien vegetation.
+function alienProp(k,z){
+ const key=z+':'+k;if(alienSprites.has(key))return alienSprites.get(key)
+ const T=alienTheme(z),big=k>=9&&k<=12,tall=k===0||k===1||big,n=48,m=big?67:tall?74:k===3?22:38
+ const tile=surface(n,m),g=tile.getContext('2d');g.imageSmoothingEnabled=false
+ const R=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
+ const P=(pts,col)=>{g.fillStyle=col;g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(Math.round(x),Math.round(y)):g.moveTo(Math.round(x),Math.round(y)));g.closePath();g.fill()}
+ const L=(x,y,X,Y,col,width=1)=>{g.strokeStyle=col;g.lineWidth=width;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke()}
+ const E=(x,y,rx,ry,col)=>{g.fillStyle=col;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill()}
+ const base=m-2,D=T.dark,A=T.accent,B=T.wall,H=T.roof,I=T.light
+ const foot=()=>{R(10,base-4,28,5,D);R(12,base-5,24,2,H)}
+ function shard(x,y,w,h,col=A){
+  P([[x-w/2,y],[x-w*.4,y-h*.67],[x+w*.06,y-h],[x+w*.42,y-h*.65],[x+w*.5,y]],D)
+  P([[x-w*.31,y-2],[x-w*.26,y-h*.66],[x+w*.05,y-h+3],[x+w*.11,y-3]],col)
+  P([[x+w*.05,y-h+3],[x+w*.35,y-h*.61],[x+w*.34,y-3],[x+w*.11,y-3]],B)
+  L(x+w*.05,y-h+4,x-w*.15,y-h*.67,I)
+ }
+ function crate(x,y,w,h){R(x-1,y-1,w+2,h+2,D);P([[x,y],[x+5,y-5],[x+w+4,y-5],[x+w,y]],H);P([[x+w,y],[x+w+4,y-5],[x+w+4,y+h-4],[x+w,y+h]],D);R(x,y,w,h,B);R(x+2,y+2,w-4,h-4,T.dark+'85');for(let j=3;j<w;j+=8)R(x+j,y,2,h,H);R(x+3,y+1,w-5,2,A)}
+ function pod(x,y,w,h){R(x-1,y,w+2,h,D);E(x+w/2,y,w/2+1,4,D);R(x+1,y+1,w-2,h-2,B);E(x+w/2,y+1,w/2-1,4,H);R(x+3,y+6,w-6,h-11,D);R(x+5,y+7,w-10,h-14,A+'9e');R(x+5,y+8,2,h-16,I);R(x,y+h-4,w,3,H);R(x+w/2-2,y+h-9,4,2,A)}
+ function tank(x,y,w,h){R(x-1,y,w+2,h,D);E(x+w/2,y,w/2+1,5,D);R(x+1,y,w-2,h-1,B);E(x+w/2,y,w/2-1,4,H);R(x+3,y+3,3,h-6,H);R(x+w-4,y+2,3,h-4,D);R(x,y+Math.round(h*.65),w,3,A);E(x+w/2,y+h-1,w/2,4,D)}
+ function panel(x,y,w,h){R(x-1,y-1,w+2,h+2,D);R(x,y,w,h,'#263f69');for(let xx=x+2;xx<x+w;xx+=5)R(xx,y+1,1,h-2,'#83b1d0');for(let yy=y+3;yy<y+h;yy+=5)R(x+1,yy,w-2,1,'#476b9d');R(x,y,w,1,I)}
+ function mast(height){R(21,base-height,6,height,D);R(22,base-height,2,height,H);R(24,base-height+6,2,height-10,B);foot()}
+ function mushroom(x,y,w,h){const stem=Math.max(3,Math.floor(w*.16));P([[x-stem,y],[x-stem*.7,y-h*.79],[x+stem*.7,y-h*.79],[x+stem,y]],D);R(x-stem+1,y-h*.76,stem*2-2,h*.75,B);R(x-stem+2,y-h*.74,1,h*.68,A);const cy=y-h*.79;E(x,cy,w*.5,w*.19,D);E(x,cy-2,w*.47,w*.16,A);E(x-w*.06,cy-4,w*.35,w*.105,H);for(let i=0;i<5;i++){const xx=x+(i-2)*w*.15;R(xx,cy+2,2,2,I);if(i%2===0)R(xx,cy+5,1,6,A+'77')}}
+ if(k===3){
+  if(z===2){mushroom(15,base,14,20);mushroom(30,base-1,10,14)}
+  else if(z===0||z===4||z===8){for(let i=0;i<4;i++)shard(8+i*9,base,7,9+(i%3)*3)}
+  else if(z===3){P([[5,base],[15,9],[26,15],[29,6],[43,base]],D);R(12,base-7,18,2,A)}
+  else {R(12,base-10,23,9,D);R(14,base-9,19,6,B);R(16,base-8,4,3,A);R(25,base-8,6,2,H)}
+ }else if(!tall){
+  if(z===0||z===4||z===8){shard(10,base-4,15,28);shard(28,base,22,32);shard(40,base-6,9,21,I)}
+  else if(z===2){mushroom(15,base,24,35);mushroom(33,base,20,28)}
+  else if(z===3){P([[2,base-2],[9,9],[21,2],[36,9],[46,base]],D);P([[6,base-5],[13,11],[22,5],[34,10],[24,base-4]],B);L(14,12,25,base-4,A,2);L(25,12,32,base-8,H)}
+  else if(z===6){pod(3,11,18,25);pod(26,7,18,30)}
+  else if(z===7){tank(4,8,17,28);tank(24,5,20,31)}
+  else {crate(2,12,22,21);crate(25,8,18,27)}
+ }else if(k===0||k===1){
+  if(z===2){mushroom(24,base,k===0?32:44,k===0?70:61);if(k===1)mushroom(12,base-2,19,42)}
+  else if(z===0){R(22,base-28,4,27,D);for(let i=0;i<5;i++){let x=24+(i-2)*(k===0?7:9),hh=35+20*(1-Math.abs(i-2)/2);P([[24,base-5],[x-3,base-hh],[x+1,base-hh-10],[x+5,base-hh+6],[24,base-12]],D);P([[24,base-8],[x-1,base-hh],[x+1,base-hh-8],[x+3,base-hh+7]],i%2?H:A);L(x+1,base-hh-7,24,base-12,I)}}
+  else if(z===3||z===4||z===8){shard(24,base,k===0?24:37,k===0?70:58);shard(11,base-2,13,35,B);shard(39,base,14,44,k===1?I:A)}
+  else if(z===6){pod(13,11,22,60);R(17,7,14,4,A)}
+  else if(z===7){tank(13,9,23,58);R(19,3,11,8,D);for(let y=18;y<65;y+=10)R(11,y,26,3,A)}
+  else if(z===9){mast(51);panel(3,13,19,33);panel(26,13,19,33)}
+  else {mast(61);R(10,10,28,8,D);R(12,11,24,4,H);R(15,15,18,3,A);if(k===1){R(6,23,36,22,D);R(8,25,32,18,B);R(12,29,22,5,A)}}
+ }else{
+  foot()
+  // Major landmarks: biome-specific machine families, alternate meaningful modules by ID.
+  const variant=k-9
+  if(z===0){if(variant%2){mast(52);panel(3,12,19,35);panel(26,12,19,35)}else{R(5,base-28,38,25,D);P([[3,base-28],[9,base-46],[21,base-55],[34,base-52],[45,base-31]],H);P([[8,base-30],[12,base-44],[23,base-50],[34,base-47],[40,base-31]],'#627da0');L(24,base-50,24,base-31,I);R(9,base-26,32,18,B);R(19,base-24,10,20,D);R(22,base-23,5,3,A)}}
+  else if(z===1){if(variant%2){R(5,base-53,5,53,D);R(38,base-53,5,53,D);R(4,base-54,40,6,A);R(8,base-49,32,3,H);L(25,base-46,25,base-20,D,2);crate(15,base-20,20,15)}else{crate(5,base-21,35,18);crate(7,base-42,31,17);crate(11,base-59,25,14)}}
+  else if(z===2){mushroom(24,base,45,65);mushroom(11,base-2,17,36);mushroom(38,base-1,19,42);R(20,base-13,8,4,D)}
+  else if(z===3){if(variant%2){tank(8,10,32,52);R(21,3,9,16,D);R(23,1,5,4,A)}else{P([[4,base],[22,4],[30,4],[46,base],[39,base],[26,17],[12,base]],D);L(8,base-1,25,8,A,3);L(41,base-1,28,7,H,3);for(let y=24;y<base-4;y+=12){L(15,y,36,y,H,2);L(15,y,35,y+9,A)}R(19,base-16,13,16,B)}}
+  else if(z===4){tank(3,12,20,52);tank(25,25,21,39);R(20,27,11,5,D);R(20,28,10,2,A);R(9,4,7,11,H)}
+  else if(z===5){mast(54);if(variant%2){P([[4,15],[43,6],[42,11],[34,21],[20,25],[8,22]],H);P([[9,16],[39,10],[32,20],[19,22]],B);L(24,18,32,5,I,2)}else{R(4,20,40,24,D);R(7,23,34,18,B);for(let xx=9;xx<43;xx+=6)R(xx,24,3,15,A);R(20,15,7,6,I)}}
+  else if(z===6){pod(9,8,29,55);R(16,2,13,9,A);R(2,base-18,12,15,D);R(4,base-16,8,7,I)}
+  else if(z===7){tank(11,9,27,54);for(let yy=15;yy<58;yy+=10){R(7,yy,34,4,D);R(10,yy,29,2,A)}R(17,2,17,10,H);R(21,4,8,5,I)}
+  else if(z===8){shard(13,base-4,23,54);shard(33,base,25,61);shard(24,base-2,14,37,I);if(variant%2){R(6,base-7,35,6,D);R(10,base-13,28,5,B)}}
+  else{mast(51);panel(1,9,21,39);panel(26,9,21,39);R(18,base-21,12,14,B);R(21,base-18,6,6,A)}
+ }
+ // Pixel lighting and microtexture turn broad colored faces into material surfaces. Keep silhouettes unchanged.
+ try{
+  const img=g.getImageData(0,0,n,m),pp=img.data,src=new Uint8ClampedArray(pp)
+  const alpha=(x,y)=>x>=0&&y>=0&&x<n&&y<m?src[(y*n+x)*4+3]:0
+  for(let y=0;y<m;y++)for(let x=0;x<n;x++){
+   const k=(y*n+x)*4;if(src[k+3]<245)continue
+   const nearEdge=alpha(x+1,y)<100||alpha(x,y+1)<100,litEdge=alpha(x-1,y)<100||alpha(x,y-1)<100
+   const luma=(src[k]+src[k+1]+src[k+2])/3,metal=z!==0&&z!==2&&z!==4&&z!==8
+   const bevel=nearEdge?-.22:litEdge?.20:0
+   const shade=1+bevel+.13*(1-y/m)+.07*(1-x/n)-(metal?.08:.04)*x/n
+   const grain=(aHash(x,y,z*13+k)-.5)*(metal?12:19)
+   const speck=aHash(x,y,z*53+7)>.962&&luma>80?11:0
+   for(let j=0;j<3;j++)pp[k+j]=Math.round(clamp(src[k+j]*shade+grain+speck,0,255))
+  }
+  g.putImageData(img,0,0)
+ }catch{}
+ alienSprites.set(key,tile);return tile
+}
+// Buildings follow existing rectangular collision footprints and entrance at front.
+function alienBuildingFloor(b,z){
+ const T=alienTheme(z),{x,y,w,h}=b,left=x-w/2,top=y-h/2,front=top+h
+ rect(left-8,top+7,w+16,h+9,'#0b102b70');rect(left,top,w,h,T.dark)
+ rect(left+5,top+5,w-10,h-10,T.wall)
+ for(let yy=top+9;yy<front-13;yy+=20){rect(left+9,yy,w-18,17,T.dark+'77');for(let xx=left+25;xx<left+w-15;xx+=45)rect(xx,yy,2,17,T.roof+'6a')}
+ rect(left,top,w,8,T.dark);rect(left,top,7,h,T.dark);rect(left+w-7,top,7,h,T.dark)
+ rect(x-34,front-32,68,34,T.dark);rect(x-34,front-4,68,5,T.accent)
+ if(insideBuilding(r.x,r.y,b,4)){
+  for(let i=0;i<3;i++){rect(left+13+i*35,top+13,26,18,T.dark);rect(left+15+i*35,top+15,22,3,T.accent)}
+  rect(left+w-45,top+16,31,32,T.dark);rect(left+w-42,top+19,24,20,T.roof);rect(left+w-41,top+21,22,6,T.accent)
+ }
+}
+function alienBuildingRoof(b,z){
+ const T=alienTheme(z),{x,y,w,h,variant}=b,left=x-w/2,top=y-h/2,front=top+h
+ if(insideBuilding(r.x,r.y,b,5)){
+  c.globalAlpha=.6;rect(left,front-10,w/2-36,10,T.dark);rect(x+36,front-10,w/2-36,10,T.dark);rect(left,front-12,w/2-36,3,T.accent);rect(x+36,front-12,w/2-36,3,T.accent);c.globalAlpha=1;return
+ }
+ const e=9,rear=top-46,ridge=top+h*.47-48,edge=front-48
+ rect(left,edge,w,48,T.wall);rect(left,front-8,w,8,T.dark)
+ rect(x-35,front-45,70,45,T.dark);rect(x-28,front-37,56,37,'#182136');rect(x-34,front-3,68,4,T.accent)
+ for(const wx of [left+17,left+w-60]){rect(wx,front-34,43,18,T.dark);rect(wx+3,front-31,37,12,z===0||z===6?'#466f97':T.roof);rect(wx+5,front-29,30,3,T.accent)}
+ const pressure=z===0||z===2,hangar=z===5,hull=z===9
+ // Different exterior geometry inside the unchanged collision footprint.
+ const roofPoly=pressure?[[left-e,ridge],[left+5,rear+25],[left+w*.24,rear+2],[left+w*.42,rear-5],[left+w*.68,rear-2],[left+w-5,rear+24],[left+w+e,ridge],[left+w+e,edge],[left-e,edge]]:
+ hangar?[[left-e,rear+16],[x,rear-14],[left+w+e,rear+16],[left+w+e,edge],[left-e,edge]]:
+ hull?[[left-e,rear+24],[left+22,rear],[left+w-22,rear],[left+w+e,rear+24],[left+w+e,edge-10],[left+w-9,edge],[left+9,edge],[left-e,edge-10]]:
+ [[left-e,rear+12],[left+8,rear],[left+w-8,rear],[left+w+e,rear+12],[left+w+e,edge],[left-e,edge]]
+ polygon(roofPoly,T.dark)
+ polygon(roofPoly.map(([xx,yy])=>[x+(xx-x)*.96,(rear+edge)/2+(yy-(rear+edge)/2)*.94]),T.roof)
+ polygon([[left-5,ridge],[left+w+5,ridge],[left+w+5,edge-5],[left-5,edge-5]],T.wall)
+ const oval=(xx,yy,rx,ry,col)=>{c.fillStyle=col;c.beginPath();c.ellipse(xx,yy,rx,ry,0,0,Math.PI*2);c.fill()}
+ const stroke=(x1,y1,x2,y2,col,l=2)=>{c.strokeStyle=col;c.lineWidth=l;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke()}
+ const cap=(xx,yy,ww,hh)=>{
+  rect(xx-2,yy-2,ww+4,hh+4,T.dark);rect(xx,yy,ww,hh,T.wall);rect(xx+3,yy+3,ww-6,hh-7,T.roof);rect(xx+4,yy+5,ww-8,3,T.light+'77')
+  for(let i=8;i<ww-5;i+=9)rect(xx+i,yy+9,3,hh-15,T.dark+'aa')
+ }
+ const roofH=edge-rear
+ if(z===0||z===2){
+  // Pressure domes: raised rounded habitat canopy vs transparent glowing spore research greenhouse.
+  const RY=Math.min(roofH*.34,46),RX=w*.42,cyy=rear+roofH*.43
+  oval(x+4,cyy+10,RX,RY,T.dark);oval(x,cyy,RX,RY,T.roof);oval(x-3,cyy-2,RX-5,RY-6,z===0?'#697da3':'#427d85')
+  oval(x-RX*.10,cyy-RY*.12,RX*.79,RY*.70,z===0?'#8297bd':'#62abb1')
+  for(let k=-2;k<=2;k++){const xx=x+k*RX*.35;stroke(xx,cyy-RY*.65*Math.sqrt(1-(k/3)**2),xx,cyy+RY*.64,T.dark,3)}
+  stroke(x-RX*.83,cyy+5,x+RX*.83,cyy+5,T.accent,3)
+  for(const xx of [left+10,left+w-24])cap(xx,edge-31,15,19)
+ }else if(z===1){
+  // Freight container bays and transverse heavy-load rails.
+  for(let xx=left+11;xx<left+w-34;xx+=54){cap(xx,rear+15,43,roofH*.65);rect(xx+3,rear+18,5,roofH*.54,T.accent);rect(xx+10,rear+21,13,3,T.light)}
+  rect(left+12,edge-18,w-24,6,T.dark);rect(left+12,edge-16,w-24,2,T.accent)
+ }else if(z===3){
+  // Trussed service building for the drilling field, exposed pipe racks.
+  for(let xx=left+15;xx<left+w-20;xx+=32){stroke(xx,rear+10,xx+22,ridge,T.dark,4);stroke(xx+22,rear+10,xx,ridge,T.accent,2)}
+  rect(left+10,ridge-8,w-20,14,T.dark);rect(left+11,ridge-6,w-22,5,T.accent)
+  for(let xx=left+14;xx<left+w-25;xx+=38)cap(xx,ridge+13,27,edge-ridge-20)
+ }else if(z===4){
+  // Evaporator vessels seen from above, rounded tanks, pipe manifold.
+  for(let xx=left+32;xx<left+w-28;xx+=58){const tankY=rear+roofH*.39;oval(xx+4,tankY+5,25,22,T.dark);oval(xx,tankY,23,20,T.roof);oval(xx-3,tankY-2,17,14,T.wall);oval(xx-4,tankY-6,10,7,T.light);rect(xx-3,tankY,7,30,T.accent)}
+  rect(left+10,ridge+6,w-20,12,T.dark);rect(left+12,ridge+8,w-24,5,T.accent)
+  for(let xx=left+18;xx<left+w-20;xx+=50)cap(xx,edge-25,24,16)
+ }else if(z===5){
+  // Pitched corrugated lunar hangar, runway designation and maintenance strip.
+  polygon([[left+7,rear+8],[x,rear-5],[left+w-7,rear+8],[left+w-7,edge-7],[x,edge-13],[left+7,edge-7]],T.roof)
+  polygon([[x,rear-5],[left+w-7,rear+8],[left+w-7,edge-7],[x,edge-13]],T.wall)
+  stroke(x,rear-5,x,edge-13,T.light,3)
+  for(let yy=rear+17;yy<edge-8;yy+=14){stroke(left+10,yy,x,yy-8,T.dark+'88',2);stroke(x,yy-8,left+w-10,yy,T.dark+'88',2)}
+  label('A-'+(variant+1),x,ridge+10,T.light,18,'center')
+ }else if(z===6){
+  // Sterile laboratory: multiple chilled skylights and service airlocks.
+  for(let xx=left+16;xx<left+w-36;xx+=53){cap(xx,rear+10,44,roofH*.64);rect(xx+6,rear+16,31,roofH*.48,'#40697f');for(let yy=rear+18;yy<ridge+10;yy+=10)rect(xx+8,yy,27,3,T.accent+'88')}
+  rect(left+10,edge-15,w-20,4,T.accent);rect(x-12,edge-29,24,18,T.dark);rect(x-8,edge-25,16,5,T.light)
+ }else if(z===7){
+  // Reactor hall: heavy circular cooling drums and armored busbars.
+  for(let xx=left+35;xx<left+w-30;xx+=62){const drumY=rear+roofH*.42;oval(xx+3,drumY+7,28,28,T.dark);oval(xx,drumY+3,25,25,T.wall);oval(xx-2,drumY,21,21,T.roof);oval(xx-2,drumY,15,15,T.dark);for(let n=0;n<6;n++){const q=n*Math.PI/3;stroke(xx-2,drumY,xx-2+Math.cos(q)*14,drumY+Math.sin(q)*14,T.accent,3)}}
+  rect(left+8,edge-27,w-16,16,T.dark);rect(left+10,edge-23,w-20,6,T.accent)
+ }else if(z===8){
+  // Mine processing shed, ore sorting belts and dark open vents.
+  for(let xx=left+12;xx<left+w-40;xx+=60){cap(xx,rear+13,45,roofH*.55);rect(xx+7,rear+17,30,roofH*.39,T.dark);for(let i=5;i<30;i+=8)rect(xx+i,rear+20,3,roofH*.29,T.roof)}
+  stroke(left+14,edge-23,left+w-14,ridge-4,T.dark,17);stroke(left+14,edge-23,left+w-14,ridge-4,T.wall,11)
+  for(let xx=left+20;xx<left+w-20;xx+=19){const yy=edge-23+(ridge-4-edge+23)*(xx-left-14)/(w-28);rect(xx,yy-2,10,5,T.accent)}
+ }else{
+  // Orbital module: blue photovoltaic banks and articulated panel frames.
+  for(const side of [-1,1]){const xx=side<0?left+12:x+12,ww=w/2-24;rect(xx-2,rear+10,ww+4,roofH-25,T.dark);rect(xx,rear+12,ww,roofH-29,'#253f71')
+   for(let i=4;i<ww;i+=12)rect(xx+i,rear+14,2,roofH-33,T.roof+'9a')
+   for(let yy=rear+18;yy<edge-16;yy+=13)rect(xx+2,yy,ww-4,2,'#5988b2')}
+  rect(x-9,rear+5,18,roofH-10,T.roof);rect(x-4,rear+9,8,roofH-18,T.dark);rect(x-2,rear+11,4,roofH-22,T.accent)
+ }
+ // Hull bolts, shadow trim and alternating illuminated details integrate all facilities with the colony kit.
+ for(let xx=left+10;xx<left+w-8;xx+=26){rect(xx,edge-5,4,3,T.light+'ad');rect(xx,front-8,3,2,T.accent)}
+ rect(left-e,edge-2,w+e*2,4,T.accent);label(T.building,x,edge-9,T.light,11,'center')
+}
 
 function surface(w,h=w){let v=document.createElement('canvas');v.width=w;v.height=h;return v}
 function sheet(source){
@@ -1461,16 +1906,17 @@ function playerWidth(i,ship){
  const height=i<=3||i===7?standing:standing*img.height/actor[0].height
  return height*img.width/img.height
 }
-const riverX=y=>expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
-const riverWidth=()=>expandedWorld()?108:85
-const bridges=[1560,3180]
+const hasWater=zone=>v4World()?!!sectorProfiles[zone]?.wet:zone<6
+const riverX=y=>v4World()&&riverConfig?riverConfig.center+riverConfig.amp*Math.sin(y*riverConfig.frequency+riverConfig.phase)+riverConfig.secondary*Math.sin(y*.0046+riverConfig.phase):expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
+const riverWidth=()=>v4World()&&riverConfig?riverConfig.width:expandedWorld()?108:85
+let bridges=[1560,3180]
 const bridgeHalf=154,bridgeLane=41,bridgeRiseMax=33
 function bridgeId(x,y,zone){
- return expandedWorld()&&zone<6?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
+ return expandedWorld()&&hasWater(zone)?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
 }
 function bridgeAt(x,y,zone){return !!bridgeId(x,y,zone)}
 function riverDepth(x,y,zone){
- if(zone>=6)return 0;
+ if(!hasWater(zone))return 0;
  const d=Math.abs(x-riverX(y)),bank=riverWidth();
  return d<bank*.647?2:d<bank?1:0;
 }
@@ -1509,7 +1955,7 @@ function reliefTint(a){
   // Smooth double-lobed crown with fine undulations instead of a polygonal plateau.
   return Math.max(0,base*(.92+.19*Math.sin(u*4.3-v*2.2+a.phase)+.15*Math.cos(v*5.2+u)+.09*Math.sin(u*9+v*6+a.phase)))
  }
- const texture=reliefTexture(r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
+ const texture=reliefTexture(alienWorld()?alienGroundTile(Math.floor(a.x/416)*416,Math.floor(a.y/416)*416,r.z):r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
  const surfaceAt=(x,y)=>{const xx=((Math.floor(x)%416)+416)%416,yy=((Math.floor(y)%416)+416)%416,k=(yy*416+xx)*4;return texture?[texture[k],texture[k+1],texture[k+2]]:null}
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
   const u=(i+.5-w/2)*scale/a.rx,projected=(j+.5-h/2)*scale/a.ry
@@ -1558,6 +2004,7 @@ const houseColors=[
  ['#697087','#444a68','#9699ac','#343b52','#b4cbe0']
 ]
 function buildingFloor(b){
+ if(alienWorld())return alienBuildingFloor(b,r.z)
  const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h
  rect(left-13,top+9,w+24,h+16,'#080c1a70')
  rect(left,top,w,h,'#343747')
@@ -1575,6 +2022,7 @@ function buildingFloor(b){
  }
 }
 function buildingRoof(b){
+ if(alienWorld())return alienBuildingRoof(b,r.z)
  const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h;
  const inside=insideBuilding(r.x,r.y,b,5)
  if(inside){
@@ -1672,7 +2120,78 @@ function swimmingPlayer(o,t,depth){
  }
  c.restore();waterRipples(o.x,o.y,width,t);
 }
-function ordinaryBoxWidth(){return expandedWorld()?39:33}
+// Appearance is a pure coordinate hash, independent of item generation and save state.
+const crateNames=['Медшкаф','Шкафчик','Инструментальный кейс','Технический ящик','Дорожная сумка','Патронный ящик','Деревянный ящик','Контейнер-бочка','Грузовая связка','Электронный блок']
+const crateWidths=[20,22,28,30,29,27,30,24,30,28]
+const crateCache=new Map()
+function boxHash(o){return (Math.imul(Math.round(o.x*16),0x9e3779b1)^Math.imul(Math.round(o.y*16),0x85ebca6b)^Math.imul(o.k||0,0xc2b2ae35)^Math.imul(r?.mapSeed||0,0x27d4eb2d))>>>0}
+function crateStyle(o){const hash=boxHash(o);return (hash^(hash>>>16))>>>0}
+function crateVariant(o){return crateStyle(o)%crateNames.length}
+function ordinaryBoxWidth(o){return o?crateWidths[crateVariant(o)]:29}
+function crateArt(i){
+ if(crateCache.has(i))return crateCache.get(i)
+ const sizes=[[22,36],[23,40],[34,21],[34,26],[34,22],[31,20],[34,30],[25,32],[35,24],[32,29]]
+ const [w,h]=sizes[i],img=surface(w,h),g=img.getContext('2d'),out='#20192c'
+ function r(x,y,a,b,col){g.fillStyle=col;g.fillRect(x,y,a,b)}
+ function shell(top,front,side,hi){
+  // Square pixels, chamfered top and right side; silhouette ends at the ground.
+  r(6,0,w-10,2,out);r(2,2,w-3,3,out);r(0,5,w-1,h-8,out);r(2,h-3,w-4,2,out)
+  r(6,1,w-11,2,hi);r(4,3,w-8,3,top);r(2,6,w-8,h-8,front)
+  r(w-6,5,4,h-8,side);r(w-7,6,1,h-9,out);r(3,6,w-12,1,hi)
+  r(2,h-3,w-9,1,side);r(4,h-2,3,2,out);r(w-10,h-2,3,2,out)
+  // Scuffs and rivets are painted into the pixel sheet, not separate scene objects.
+  for(const [x,y] of [[4,8],[w-10,8],[4,h-5],[w-10,h-5]])r(x,y,1,1,hi)
+  r(5,h-5,2,1,side);r(w-12,10,3,1,side)
+ }
+ switch(i){
+ case 0: // Field medical cabinet, cross and recessed drawer.
+  shell('#d0d5c9','#859a91','#4b5a68','#edf4d8')
+  r(5,9,10,15,'#afc6b6');r(9,12,4,9,'#a93248');r(6,15,10,3,'#a93248');r(5,25,11,7,'#46696f');r(8,27,6,2,'#d9e3ca');break
+ case 1: // Vertical steel locker, stepped vents and latch.
+  shell('#8291a3','#52677c','#323d55','#b6c3ca')
+  r(5,9,12,26,'#354558');r(6,10,10,24,'#64798b');for(let y=12;y<21;y+=3)r(7,y,8,1,'#243047')
+  r(14,24,2,6,'#bbc3b6');r(5,35,12,1,'#222b42');break
+ case 2: // Hard-shell tool case, top handle and steel corner locks.
+  shell('#839398','#364f65','#283444','#b2b6aa');r(13,0,9,4,out);r(15,1,5,2,'#bec3bf')
+  r(4,10,24,2,out);r(7,8,4,7,'#dcb86d');r(23,8,4,7,'#dcb86d');r(5,15,22,2,'#6b8795');break
+ case 3: // Broad ribbed equipment crate.
+  shell('#b68a50','#86643a','#473d36','#eedca2');r(3,10,25,2,'#503a2b')
+  for(let x=6;x<28;x+=7){r(x,8,3,15,'#403935');r(x,8,1,14,'#bd9863')}
+  r(13,9,7,5,'#4e4e53');r(15,10,3,2,'#bdb9ac');break
+ case 4: // Soft duffel with rounded edges, canvas folds and straps.
+  r(8,0,19,3,out);r(10,1,15,2,'#829474');r(5,3,26,4,out);r(1,7,32,12,out);r(4,19,26,3,out)
+  r(7,4,22,4,'#84936f');r(3,8,28,10,'#4b6352');r(6,18,23,2,'#36443f')
+  r(10,4,4,15,'#b69a69');r(22,4,4,15,'#b69a69');r(13,7,10,3,'#202e31');r(15,7,6,1,'#d2c49b')
+  r(5,10,6,1,'#8ea68b');r(27,11,3,5,'#304743');break
+ case 5: // Military latch box, olive plating, orange warning strip.
+  shell('#84936c','#536d4c','#314339','#bec294');r(3,8,23,2,'#182c2c');r(11,10,9,7,'#344e42')
+  r(13,11,5,4,'#c0bb8f');r(5,14,5,3,'#dcb671');r(24,7,2,9,'#929b74');break
+ case 6: // Rough timber crate and diagonal brace.
+  shell('#bc986b','#856040','#4e3729','#f0c894');for(let y=9;y<27;y+=5)r(3,y,25,1,'#3c2928')
+  for(let y=8;y<27;y++){const x=6+Math.floor((y-8)*.86);r(x,y,4,1,'#b18a5d')}
+  r(4,7,3,20,'#bd9b71');r(25,7,3,20,'#bd9b71');r(7,8,2,2,out);r(23,24,2,2,out);break
+ case 7: // Salvage drum with rolled shoulders, metal bands and hazard plate.
+  r(6,0,13,3,out);r(7,1,11,2,'#829498');r(2,3,21,26,out);r(5,29,15,3,out);r(5,3,15,5,'#92a0a4')
+  r(4,8,16,20,'#866255');r(20,8,1,20,'#493943');for(let y of [10,23]){r(3,y,19,3,'#b1b1ad');r(3,y+2,19,1,'#4f4e57')}
+  r(8,15,9,6,'#dcb775');r(11,16,3,4,'#4c4654');break
+ case 8: // Strapped small parcels gathered as one stash.
+  r(1,7,17,17,out);r(17,0,17,24,out);r(3,9,13,13,'#937457');r(19,2,13,20,'#78929a')
+  r(3,9,13,3,'#c9a578');r(19,2,13,3,'#c0c4ae');r(9,9,4,13,'#353f50');r(24,2,4,20,'#354756')
+  r(3,17,29,2,'#4d555b');r(20,6,3,3,'#e1c995');break
+ case 9: // Radio/electronics enclosure, glowing status marks and vents.
+  shell('#718f9e','#49657f','#28384c','#adc2c8');r(6,9,19,10,'#273347');r(7,10,12,7,'#204149')
+  r(9,12,8,2,'#73cdc0');r(21,11,2,2,'#e9b86b');for(let y=21;y<27;y+=2)r(5,y,17,1,'#243748');break
+ }
+ crateCache.set(i,img);return img
+}
+function drawCrate(o,x,y,width,t,depth){
+ const img=crateArt(crateVariant(o)),hash=crateStyle(o),flip=hash&256?-1:1,angle=Number.isFinite(o.lean)?clamp(o.lean,-.16,.16)*flip:((hash>>>10)%5-2)*.034
+ if(depth)return waterContainer(img,x,y,width,t,depth)
+ const h=width*img.height/img.width
+ c.save();c.translate(Math.round(x),Math.round(y));c.scale(flip,1)
+ c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,width*.46,width*.12,0,0,6.3);c.fill()
+ c.rotate(angle);c.drawImage(img,-width/2,-h-Math.abs(Math.sin(angle))*width*.5,width,h);c.restore()
+}
 function boxEmergence(depth){return depth===2?.15:depth===1?.25:1}
 function waterContainer(img,x,y,width,t,depth){
  const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
@@ -1787,8 +2306,8 @@ function mapHUD(){
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
- if(r.z<6)for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
- if(expandedWorld()&&r.z<6)for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
+ if(hasWater(r.z))for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
+ if(expandedWorld()&&hasWater(r.z))for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
  for(const o of buildings)icon(o,'building',big?5:3)
  for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
  for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
@@ -1834,7 +2353,10 @@ function edgeCloud(x,y){
 function edgeColor(a,b,t){return a.map((v,i)=>Math.round(v+(b[i]-v)*t))}
 function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
  ctx.fillStyle=col
- if(forest){
+ if(forest==='fungus'){
+  ctx.fillRect(Math.round(x-1),Math.round(y-height*.76),3,Math.round(height*.76))
+  ctx.beginPath();ctx.ellipse(Math.round(x),Math.round(y-height*.78),Math.max(1,width*.55),Math.max(1,height*.15),0,0,Math.PI*2);ctx.fill()
+ }else if(forest){
   // Stepped, asymmetric conifers; crown and ground contact belong to the same silhouette.
   const k=Math.round(width/2),lean=Math.floor((seed-.5)*width*.36)
   const verts=[[x-1,y],[x-1,y-height*.13],[x-k,y-height*.13],[x-k*.48,y-height*.45],[x-k*.77,y-height*.45],[x-k*.29,y-height*.69],[x-k*.49,y-height*.69],[x+lean,y-height],[x+k*.47,y-height*.69],[x+k*.28,y-height*.69],[x+k*.84,y-height*.43],[x+k*.47,y-height*.43],[x+k,y-height*.13],[x+1,y-height*.13],[x+1,y]]
@@ -1844,7 +2366,7 @@ function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
  }
 }
 function makeEdgeTile(tx,ty,zone){
- const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=zone<6
+ const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=alienWorld()?(zone===2?'fungus':false):zone<6
  ctx.imageSmoothingEnabled=false
  const mask=ctx.createImageData(n,n),base=ctx.createImageData(n,n),fog=ctx.createImageData(n,n)
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
@@ -1892,14 +2414,14 @@ function drawWorldEdge(x,y,width,height,zone){
  if(x>=40+edgeDepth&&y>=40+edgeDepth&&x+width<=W-40-edgeDepth&&y+height<=H-40-edgeDepth)return
  const x0=Math.floor(x/edgeTile)*edgeTile,y0=Math.floor(y/edgeTile)*edgeTile
  const x1=Math.ceil((x+width)/edgeTile)*edgeTile,y1=Math.ceil((y+height)/edgeTile)*edgeTile
- const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')
+ const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')+':'+(alienWorld()?4:3)
  if(edgeView?.key!==key){
   // Stitch at native resolution before transforming: no fractional-pixel gaps between scaled tiles.
   const canvas=surface((x1-x0)/edgeScale,(y1-y0)/edgeScale),ctx=canvas.getContext('2d')
   ctx.imageSmoothingEnabled=false
   for(let tx=x0;tx<x1;tx+=edgeTile)for(let ty=y0;ty<y1;ty+=edgeTile){
    if(tx>=40+edgeDepth&&ty>=40+edgeDepth&&tx+edgeTile<=W-40-edgeDepth&&ty+edgeTile<=H-40-edgeDepth)continue
-   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty
+   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty+':'+(alienWorld()?4:3)
    let tile=edgeCache.get(tileKey)
    if(!tile){tile=makeEdgeTile(tx,ty,zone);edgeCache.set(tileKey,tile);if(edgeCache.size>100)edgeCache.delete(edgeCache.keys().next().value)}
    ctx.drawImage(tile,(tx-x0)/edgeScale,(ty-y0)/edgeScale)
@@ -1916,11 +2438,13 @@ function paint(t){
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
  const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
  cx=r.x-visibleW/2;cy=r.y-deckRise(r)-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
- for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
- rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
- for(const a of relief)if(Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
- if(r.z<6)for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth();rect(x-bank-5,y,bank*2+10,4,'#afe0da99');rect(x-bank,y,bank*2,4,'#3b7192eb');rect(x-bank*.647,y,bank*1.294,4,'#234b8cdb');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
- const visibleBridges=expandedWorld()&&r.z<6?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+ for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(alienWorld()?alienGroundTile(x,y,r.z):r.z>=6?media.steel:media.floor,x,y,416,416)
+ if(!alienWorld())rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
+ for(const a of relief)if((!alienWorld()||![6,7,9].includes(r.z))&&Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
+ if(alienWorld())drawAlienRoutes(cx,cy,visibleW,visibleH,r.z)
+ if(hasWater(r.z))for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth(),water=alienWorld()?alienTheme(r.z).water:['#afe0da','#3b7192','#234b8c'];rect(x-bank-5,y,bank*2+10,4,water[0]+'99');rect(x-bank,y,bank*2,4,water[1]+'eb');rect(x-bank*.647,y,bank*1.294,4,water[2]+'db');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,water[0]+'77')}
+ const visibleBridges=expandedWorld()&&hasWater(r.z)?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+
  for(const y of visibleBridges)bridgeSupports(y)
  drawWorldEdge(cx,cy,visibleW,visibleH,r.z)
  const visibleBuilding=buildings.filter(a=>Math.abs(a.x-r.x)<visibleW/2+a.w/2+25&&Math.abs(a.y-r.y)<visibleH/2+a.h/2+130)
@@ -1950,11 +2474,10 @@ function paint(t){
     if(boss||a.tag)label(a.tag||names[k],0,-head-15,gold,12,'center')
    }else if(a.w){
     if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
-    sprite(atlas[k],0,0,a.w);c.globalAlpha=1
+    sprite(alienWorld()?alienProp(k,r.z):atlas[k],0,0,a.w);c.globalAlpha=1
    }else{
-    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth();
-    if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
-    else sprite(atlas[k],0,0,size);
+    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth(a);
+    if(k===15)sprite(atlas[k],0,0,size);else drawCrate(a,0,0,size,t+x*.004+y*.006,depth);
     if(k===15&&!a.taken)label('◆',0,-90+Math.sin(t*4)*3,gold,13,'center')
    }
   })
@@ -1977,14 +2500,14 @@ function paint(t){
  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
  rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
- label(expandedWorld()?(r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
+ label(expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
  label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
- let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':ex?'[E]  Эвакуация':''
- if(info&&!big){rect(x-121,y+22,242,25,ink);label(info,x,y+39,mint,13,'center')}
+ let info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
+ if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint,12,'center')}
  mapHUD()
 }
 
@@ -2101,7 +2624,7 @@ function healingPanel(){
 let quickMenu='',pausedRaidUI=null
 function resumeRaidChoices(){
  if(view!=='raid'||!r||menu||quickMenu)return
- if(r.options?.length){menu='Резонанс';s={}}else gain(0)
+ if(r.options?.length){if(!r.optionsHidden){menu='Резонанс';s={}}}else gain(0)
 }
 function resumePause(){
  const previous=pausedRaidUI;pausedRaidUI=null
@@ -2260,8 +2783,8 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
- if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
 function audioSettings(){
@@ -2274,10 +2797,10 @@ function panel(){
  let i=s.id,d=D[i],g=p.gear
  switch(menu){
  case 'Справка':return `<h2>Северный предел</h2>После аварии колония замолчала. Собери десять записей и найди способ разбудить поселенцев.
- <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Иди вправо, нажми E у синего контейнера, затем у аптечки. Выбери одно из трёх усилений.</p>
- <p>2. Для быстрой добычи вернись к зелёному кругу слева. Нажми E и удерживай позицию до взлёта. Чтобы открыть следующий сектор, сначала забери жёлтый сигнал справа внизу. Фиолетовый шлюз требует ключ.</p>
+ <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Ориентируйся по карте. Найди ближайшие контейнеры, нажми E, чтобы открыть. Выбери одно из трёх усилений.</p>
+ <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
- <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
+ <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
  case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
@@ -2338,7 +2861,7 @@ function click(cmd){
  const boxScroll=menu==='Контейнер'?$('.loot-box-list')?.scrollTop||0:0,bagScroll=menu==='Контейнер'?$('.loot-bag-list')?.scrollTop||0:0
  finish()
  switch(a){
- case 'play':view=r?'raid':'ship';menu=r?.options?'Резонанс':'';break
+ case 'play':view=r?'raid':'ship';menu=r?.options&&!r.optionsHidden?'Резонанс':'';break
  case 'main':view='main';menu='';pausedRaidUI=null;quickMenu='';break
  case 'open':if(menu==='Пауза')pausedRaidUI=null;quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
  case 'pause':if(view==='raid'&&r&&menu!=='Пауза'){pausedRaidUI={menu,state:s,quick:quickMenu};quickMenu='';menu='Пауза';s={}}break
@@ -2352,7 +2875,9 @@ function click(cmd){
  case 'zone':p.zone=j;break
  case 'go':return launch(j)
  case 'skill':tell(changeTalent(j));break
- case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
+ case 'hide-resonance':if(view==='raid'&&menu==='Резонанс'&&r?.options?.length){r.optionsHidden=true;menu='';s={}}break
+ case 'resume-resonance':if(view==='raid'&&!menu&&r?.options?.length){delete r.optionsHidden;quickMenu='';menu='Резонанс';s={}}break
+ case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;delete r.optionsHidden;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
  case 'reroll':if(menu==='Резонанс'&&r?.retry){r.retry--;offer(true);save()}return
  case 'take-box':if(menu==='Контейнер'){
   const box=openBox();if(!reachableBox(box))break
@@ -2712,7 +3237,15 @@ function inputs(){
   press.timer=setTimeout(()=>{if(hold[k]===press&&view==='raid'&&!menu&&r){press.long=true;setQuickMenu(k==='KeyQ'?'weapon':'medical')}},260)
   return
  }
- if(k==='Escape'&&view==='raid'){cancelHold();click(menu==='Пауза'?'close':'pause');return}
+ if(k==='Escape'&&view==='raid'){
+  cancelHold()
+  if(menu==='Резонанс')click('hide-resonance')
+  else if(menu)click('close')
+  else if(quickMenu)closeQuickMenu()
+  else if(big){big=false;keys={};stick={};mouse={};fire=false}
+  else click('pause')
+  return
+ }
  if(quickMenu){if(k==='Tab'){closeQuickMenu()}else if(['Digit1','Digit2','Digit3'].includes(k)){const j=Number(k.slice(-1))-1;if(quickMenu==='weapon')click('KeyWeapon:'+['gun','alt','fists'][j]);else {const option=medicalOptions()[j];if(option)click('med-choice:'+option.id)}}return}
 
  if(k==='Escape'||k==='Tab'){

@@ -10,9 +10,9 @@ music={paused:false};cv=mock;media.dawn=media.cabin={src:''}
 assert.equal(D.length,250);assert.equal(D[230].k,'key')
 for(let m of ['Профиль','Контракты','Склад','Биржа','Каталог','Верстак','Таланты','Архив','Справка','Настройки','Высадка'])click('open:'+m)
 click('open:Склад');click('off:gun');assert.equal(p.stock[2],1);click('item:2');click('equip:gun');assert.equal(p.gear.gun,2)
-launch(2);r.x=526;interact();assert.equal(menu,'Контейнер');click('inspect:box:157');click('transfer:take:1');click('close');assert.deepEqual(r.secure,[157]);end(false,'test');assert.equal(p.stock[157],10);assert.equal(p.gear.gun,undefined)
+launch(2,3);r.x=526;interact();assert.equal(menu,'Контейнер');click('inspect:box:157');click('transfer:take:1');click('close');assert.deepEqual(r.secure,[157]);end(false,'test');assert.equal(p.stock[157],10);assert.equal(p.gear.gun,undefined)
 for(let z=0;z<10;z++){
- p.zone=z;launch(z%2)
+ p.zone=z;launch(z%2,3)
  r.foes=[];r.x=526;interact();click('inspect:box:'+(z%2===0?0:157));click('transfer:'+(z%2===0?'quick':'take')+':1');click('close');if(z%2===0)assert.equal(r.g.gun,0)
  Object.assign(r,signal);interact();assert.equal(r.log,true);assert.equal(menu,'Резонанс')
  click('mod:'+r.options[0]);Object.assign(r,home);interact()
@@ -20,8 +20,28 @@ for(let z=0;z<10;z++){
  assert.equal(r,null);assert.ok(p.logs.includes(236+z))
 }
 assert.equal(p.high,9)
+// Extraction can only start/restart in an empty circle; impacts on its final tick still win over takeoff.
+p=fresh();launch(2);r.foes=[];r.shots=[];Object.assign(r,home);r.deck=0;r.armor=50;r.hit=0
+interact();assert.equal(r.extract,9);assert.equal(r.extractSite,'home')
+const hpBefore=health();r.extract=.005;shot({x:r.x-25,y:r.y},0,10,true);tick(.05);
+assert.equal(r.extract,0);assert.equal(r.extractLock,'home');assert.equal(r.armor,40);assert.equal(health(),hpBefore);assert.ok(r)
+interact();assert.equal(r.extract,0);assert.ok(extractionHint(home).includes('Выйди'));
+Object.assign(r,JSON.parse(JSON.stringify(r)));interact();assert.equal(r.extract,0)
+r.x=home.x+116;tick(.016);assert.equal(r.extractLock,undefined);Object.assign(r,home);interact();assert.equal(r.extract,9)
+r.foes=[];spawn(home.x+116,home.y,0);const entrant=r.foes.at(-1);entrant.x=home.x+116;entrant.y=home.y;entrant.t=4;entrant.cd=5;tick(.2)
+assert.ok(insideExit('home',entrant));assert.equal(r.extract,0);assert.equal(r.extractLock,'home')
+r.foes=[];r.x=home.x+116;tick(.02);Object.assign(r,home);spawn(home.x+10,home.y,0);interact();assert.equal(r.extract,0);assert.equal(r.extractLock,'home')
+r.foes[0].hp=0;interact();assert.equal(r.extract,0)
+r.x=home.x+116;tick(.02);r.foes=[];r.x=home.x+110;r.y=home.y;r.hit=0;interact();assert.equal(r.extract,9)
+spawn(home.x+149,home.y,0);let meleeFoe=r.foes.at(-1);meleeFoe.x=home.x+149;meleeFoe.y=home.y;meleeFoe.cd=0;meleeFoe.t=4;tick(.01);assert.equal(r.extract,0);assert.equal(r.extractLock,'home')
+r.foes=[];r.x=home.x+116;tick(.02);Object.assign(r,home);interact();assert.equal(r.extract,9);r.roll=.2;const shieldBefore=r.armor;damage(10);assert.equal(r.armor,shieldBefore);assert.equal(r.extractLock,'home')
+r.roll=0;r.x=home.x+116;tick(.02);Object.assign(r,home);r.extract=.1;delete r.extractSite;tick(.05);assert.equal(r.extractSite,'home');tick(.06);assert.equal(r,null)
+// Secret exit identity and required key remain distinct; no accidental transfer between sites.
+p=fresh();launch(1);r.foes=[];Object.assign(r,secret);interact();assert.equal(r.extract,0);r.bag[235]=1;interact();assert.equal(r.extractSite,'secret');damage(1);assert.equal(r.extractLock,'secret');Object.assign(r,home);tick(.01);interact();assert.equal(r.extractSite,'home');
+console.log('PASS evacuation enemy-free ring, projectile final tick, armor and melee cancellation, persisted exit lock/reentry, legacy countdown and secret key')
+
 for(let k=0;k<45;k++){
- p=fresh();p.gear.gun=k;launch(2);r.mods=range(30);r.foes=[];spawn(456,1100,k%8)
+ p=fresh();p.gear.gun=k;launch(2,3);r.mods=range(30);r.foes=[];spawn(456,1100,k%8)
  fire=true;act('KeyV');act('Space');for(let n=0;n<470;n++)tick(1/60)
  assert.ok(r.kills>0,k);assert.ok(JSON.stringify(r).length<60000)
 }
@@ -47,7 +67,7 @@ p=fresh();p.cycle=1;assert.equal(power(),5);assert.equal(recoverTalentPoints(),f
 console.log('PASS talent unlock, activation, energy, level points, save, and deficit recovery');
 
 // Aim and shooting sound regressions with browser event/audio mocks.
-p=fresh();view='raid';menu='';launch(1);r.foes=[];
+p=fresh();view='raid';menu='';launch(1,3);r.foes=[];
 const listeners={};window.addEventListener=(event,callback)=>{listeners[event]=callback};
 const uiEvents={},uiListeners=uiEvents;mock.addEventListener=(event,callback)=>{uiEvents[event]=callback};
 cv={width:820,height:410,getBoundingClientRect:()=>({left:20,top:40,width:1640,height:820}),closest:()=>null,dataset:{}};
@@ -189,7 +209,7 @@ for(const [x,y,dx,dy] of [[490,280,-250,0],[520,365,180,0],[360,360,0,90]]){
 cv=mock;
 // Reachability grid verifies each sector's protected start, loot, signal and exits.
 for(let z=0;z<10;z++){
- p=fresh();p.zone=z;launch(1);const cols=Math.floor((W-80)/30)+1,rows=Math.floor((H-80)/30)+1;
+ p=fresh();p.zone=z;launch(1,3);const cols=Math.floor((W-80)/30)+1,rows=Math.floor((H-80)/30)+1;
  const cells=new Uint8Array(cols*rows),queue=[],idx=(x,y)=>Math.round((y-40)/30)*cols+Math.round((x-40)/30)
  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)if(worldPenetration(40+col*30,40+row*30)>0)cells[row*cols+col]=1
  const first=idx(r.x,r.y);assert.equal(cells[first],0);cells[first]=2;queue.push(first)
@@ -211,7 +231,7 @@ for(let z=0;z<10;z++){
  }
 }
 // Bigger world, walk-in interiors, finite loot and unchanged old saves.
-p=fresh();p.zone=0;launch(1);
+p=fresh();p.zone=0;launch(1,3);
 assert.equal(r.world,3);assert.equal(W,4800);assert.equal(H,4800);
 assert.equal(mapMeters(W),1000);assert.ok(groundTilt()<1);
 assert.equal(buildings.length,5);assert.equal(r.boxes.length,27);
@@ -230,8 +250,14 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  const oldWidth=global.innerWidth,oldHeight=global.innerHeight,oldMediaFloor=media.floor,oldMediaSteel=media.steel;
  const oldCreate=global.document.createElement
  global.document.createElement=()=>{const tile={};tile.getContext=()=>({
-  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:img=>{tile.image=img},beginPath(){},lineTo(){},moveTo(){},closePath(){},fill(){},drawImage(){}
+  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:img=>{tile.image=img},fillRect(){},beginPath(){},lineTo(){},moveTo(){},closePath(){},fill(){},drawImage(){}
  });return tile}
+ const styles=new Set(),boxFixtures=Array.from({length:200},(_,i)=>({x:180+i*33,y:100+i*19,k:i%8,items:{157:1}})),snap=JSON.stringify(boxFixtures)
+ const originalMapSeed=r.mapSeed
+ r.mapSeed=123
+ for(const box of boxFixtures){styles.add(crateVariant(box));assert.equal(crateVariant(box),crateVariant(JSON.parse(JSON.stringify(box))));assert.ok(ordinaryBoxWidth(box)<=30)}
+ assert.equal(styles.size,10);assert.equal(JSON.stringify(boxFixtures),snap)
+ const oldStyle=boxFixtures.map(crateVariant);r.mapSeed=124;assert.ok(boxFixtures.some((box,i)=>crateVariant(box)!==oldStyle[i]));r.mapSeed=originalMapSeed
  const sampleHill=relief.at(-1),geometry=JSON.stringify(sampleHill),tile=reliefTint(sampleHill),pixels=tile.image.data
  assert.equal(JSON.stringify(sampleHill),geometry)
  assert.deepEqual(reliefTint(sampleHill).image.data,pixels)
@@ -251,7 +277,7 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  r.foes=[];r.x=380;r.y=1100;r.boxes=[{x:526,y:1100,k:4,i:157,taken:true},{x:654,y:1008,k:6,i:120,items:{120:1},native:{120:1}}]
  global.innerWidth=1920;global.innerHeight=1080;paint(1)
  assert.ok(painted.includes('СКЛАД'));assert.ok(painted.includes('Новый сектор · 1 × 1 км'))
- assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
+ assert.ok(imgs.includes(crateArt(crateVariant(r.boxes[0]))));assert.ok(imgs.includes(crateArt(crateVariant(r.boxes[1]))));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
  const cachedHill=reliefTiles.get(sampleHill);paint(2);assert.equal(reliefTiles.get(sampleHill),cachedHill);assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
  painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
  // Border is visual only, uses the same fixed bounds for all sides and caches the stitched view.
@@ -313,7 +339,7 @@ console.log('PASS expanded world, indoor loot accessible through doors, walls oc
 {
  const oldAudio=audio;audio=undefined;keys={};stick={};mouse={};fire=false
  for(const version of [undefined,3]){
-  p=fresh();launch(1);if(version==null)delete r.world;terrain()
+  p=fresh();launch(1,3);if(version==null)delete r.world;terrain()
   scene=[];buildings=[];r.boxes=[];r.foes=[];r.mods=[];r.next=999;r.event=999;r.x=300;r.y=650
   for(const kind of [0,1,2,9,10,11,12,13,14,'crate','wall']){
    scene=[];buildings=[];r.boxes=[]
@@ -348,7 +374,7 @@ console.log('PASS expanded world, indoor loot accessible through doors, walls oc
 console.log('PASS common enemy movement and routed stone bypass, every solid against swept shots both teams, door gap, legacy overlap, actual sprint stamina and single-hit pierce');
 // Two-level bridge: both directions across a ramp, forbidden side entry/exit, swim under.
 {
- p=fresh();p.zone=0;launch(1);const y=bridges[0],x=riverX(y)
+ p=fresh();p.zone=0;launch(1,3);const y=bridges[0],x=riverX(y)
  const oldScene=scene,oldBuildings=buildings,oldBoxes=r.boxes
  scene=[];buildings=[];r.boxes=[]
  const from={x:x-bridgeHalf-25,y,deck:0}
@@ -371,10 +397,10 @@ console.log('PASS common enemy movement and routed stone bypass, every solid aga
 }
 // Crate footprint shrinks with its sprite while the original interaction radius and coordinates remain.
 {
- p=fresh();p.zone=0;launch(1);const originalWorld=r.world,oldScene=scene,oldBuildings=buildings,oldBoxes=r.boxes
+ p=fresh();p.zone=0;launch(1,3);const originalWorld=r.world,oldScene=scene,oldBuildings=buildings,oldBoxes=r.boxes
  scene=[];buildings=[];r.boxes=[{x:500,y:650,k:4,i:157,taken:true}];r.x=500;r.y=650
  for(const version of [undefined,3]){
-  r.world=version;const width=ordinaryBoxWidth();assert.equal(width,version?39:33)
+  r.world=version;const width=ordinaryBoxWidth(r.boxes[0]);assert.ok(width>=20&&width<=30)
   assert.ok(worldPenetration(500+width*.28,650-width*4/54,0)>0)
   assert.equal(worldPenetration(500+width*.36,650-width*4/54,0),0)
   r.x=575;assert.equal(nearby(),r.boxes[0]);r.x=584;assert.equal(nearby(),undefined)
@@ -382,6 +408,52 @@ console.log('PASS common enemy movement and routed stone bypass, every solid aga
  r.world=originalWorld;scene=oldScene;buildings=oldBuildings;r.boxes=oldBoxes
 }
 console.log('PASS raised bridge ramp and side rails, underwater transit, deck/under reload and cross-level combat')
+// Production v4 launch + saved layout stability with several seeds in every district.
+{
+ const fingerprints=new Set(),styles=new Set()
+ for(let z=0;z<10;z++){
+  styles.add(sectorProfiles[z].style)
+  for(const seed of [0,77,1234567,0xffffffff]){
+   p=fresh();p.zone=z;launch(2,4,seed)
+   assert.equal(r.mapSeed,seed);assert.equal(r.world,4);assert.deepEqual({x:r.x,y:r.y},landing)
+   assert.equal(r.boxes.length,27);assert.ok(buildings.length>=3&&routes.length>=6)
+   fingerprints.add(JSON.stringify([z,home,secret,signal,buildings]))
+   const layout=()=>JSON.stringify([home,secret,signal,landing,buildings,relief,scene,routes,bridges,riverConfig])
+   const before=layout(),saved=JSON.stringify(r),initialBoxes=JSON.stringify(r.boxes)
+   r=JSON.parse(saved);terrain();assert.equal(layout(),before);assert.equal(JSON.stringify(r),saved)
+   r.boxes[0].taken=true;r.boxes[0].items={};r.boxes[0].mapSeen=true
+   r.boxes.push({x:1000,y:1000,k:5,i:246,drop:true})
+   terrain();assert.equal(layout(),before)
+   r.boxes.pop()
+   const step=40,cols=Math.floor((W-80)/step)+1,rows=Math.floor((H-80)/step)+1,cells=new Uint8Array(cols*rows),queue=[]
+   const idx=(x,y)=>Math.round((y-40)/step)*cols+Math.round((x-40)/step)
+   for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)if(worldPenetration(40+col*step,40+row*step)>0)cells[row*cols+col]=1
+   const first=idx(r.x,r.y);assert.equal(cells[first],0);cells[first]=2;queue.push(first)
+   for(let i=0;i<queue.length;i++){
+    const n=queue[i],col=n%cols,row=Math.floor(n/cols)
+    for(const [a,b] of [[col+1,row],[col-1,row],[col,row+1],[col,row-1]])if(a>=0&&a<cols&&b>=0&&b<rows&&cells[b*cols+a]===0){
+     if(worldPenetration(40+(a+col)*step/2,40+(b+row)*step/2)>0)continue;cells[b*cols+a]=2;queue.push(b*cols+a)
+    }
+   }
+   for(const a of [home,secret,signal,...r.boxes,...r.foes]){
+    let reachable=false,rr=Math.round((a.y-40)/step),cc=Math.round((a.x-40)/step)
+    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+     const x=40+(cc+dx)*step,y=40+(rr+dy)*step
+     if(cells[(rr+dy)*cols+cc+dx]===2&&Math.hypot(a.x-x,a.y-y)<83&&!wallBetween(x,y,a.x,a.y))reachable=true
+    }
+    assert.ok(reachable,'v4 unreachable goal '+z+' seed '+seed)
+   }
+   if(hasWater(z))for(const y of bridges)for(const side of [-1,1]){
+    let x=riverX(y),q={x:x+side*(bridgeHalf+30),y,deck:0};walkSolid(q,-side*(bridgeHalf+30),0,true);assert.equal(deckOf(q),y)
+   }
+   else assert.equal(bridges.length,0)
+   p=fresh();p.zone=z;launch(2,4,seed);assert.equal(layout(),before);assert.equal(JSON.stringify(r.boxes),initialBoxes)
+  }
+ }
+ assert.equal(styles.size,10);assert.equal(fingerprints.size,40)
+ p=fresh();launch(1);assert.equal(r.world,4);assert.ok(Number.isInteger(r.mapSeed))
+}
+console.log('PASS v4 procedural all ten districts, 40 seed combinations, same-seed launch/reload and emptied/drop crates, routes and bridge accessibility')
 console.log('PASS stable player height, camera, cabin & world collision, four sides, roll tunnelling, slide and every sector objective/loot reachable');
 
 // River visual depth, standing/rocking containers, crouched gait and swimming.
@@ -412,7 +484,7 @@ for(const pose of [{moving:true},{low:true,moving:true},{low:true,moving:false},
 Object.assign(swimmer,{moving:true,low:false,roll:0,jump:0});draws=[];player(swimmer,0);player(swimmer,.10);assert.notEqual(draws[0][0],draws[1][0])
 swimmer.x=rx;Object.assign(swimmer,{moving:true,low:false,roll:0,jump:0,g:{gun:2},activeWeapon:'fists'});draws=[];player(swimmer,.1);assert.equal(draws[0][0],actor[7])
 view='ship';draws=[];player({x:490,y:365,face:1,moving:false},0);assert.equal(draws[0][0],actor[7]);assert.equal(draws[0][4],64)
-p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2);r.foes=[];r.mag[2]=8;r.ammo[2]=22;r.mag[0]=4;r.ammo[0]=33
+p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2,3);r.foes=[];r.mag[2]=8;r.ammo[2]=22;r.mag[0]=4;r.ammo[0]=33
 assert.equal(weaponId(),2);assert.ok(weaponButtons().includes(D[0].name))
 act('KeyQ');assert.equal(weaponId(),0);assert.equal(r.g.gun,2);assert.equal(r.g.alt,0);assert.equal(r.mag[0],4)
 r.cd=0;shoot();assert.equal(r.mag[0],3);assert.equal(r.mag[2],8)
@@ -428,7 +500,7 @@ console.log('PASS enlarged HQ pilot, unarmed stand/move/crouch/roll/jump/swim, s
 
 audio=undefined;cv=mock;
 // Exact screenshot case: 3/4 slots, 4/5 kg; 3 kg costume is refused for weight only.
-p=fresh();r=null;menu='';launch(0);r.x=526;r.y=1100;
+p=fresh();r=null;menu='';launch(0,3);r.x=526;r.y=1100;
 r.bag={0:1,142:2,157:1};r.boxes[0]={x:526,y:1100,k:4,i:97,items:{97:1},native:{97:1}};
 interact();assert.equal(menu,'Контейнер');assert.equal(ids(r.bag).length,3);assert.equal(weight(),4)
 click('inspect:box:97');assert.ok(containerPanel().includes(D[97].name));assert.ok(containerPanel().includes('3.0 кг'));assert.ok(containerPanel().includes('Разбор:'));
@@ -445,7 +517,7 @@ p=fresh();r=null;view='ship';menu='Склад';s={id:0};p.stock[0]=1;let metal=p
 console.log('PASS loot 1–6, rarity, exact capacity error, two-way transfers, persistent containers, no XP farming, real salvage and detail tooltip')
 
 // Container controls use delegated click/double click and keep the raid alive.
-p=fresh();r=null;menu='';launch(1);r.foes=[];r.med=2;r.revive=0;r.next=99;r.x=526;r.y=1100;
+p=fresh();r=null;menu='';launch(1,3);r.foes=[];r.med=2;r.revive=0;r.next=99;r.x=526;r.y=1100;
 r.g.bag=activeItems.find(i=>i.k==='bag'&&i.slot==='bag'&&i.q===2).id
 r.bag={1:1,142:1,143:1,157:1,172:1};
 r.boxes=[{x:r.x,y:r.y,k:4,items:{121:3,123:2,140:1,141:1},native:{121:3,123:2,140:1,141:1}}]
@@ -468,7 +540,7 @@ r.x+=90;tick(1/60);assert.equal(menu,'');
 const oldMed=p.stock[121]||0,oldRevive=p.stock[123]||0;end(true,'test');assert.equal(p.stock[121],oldMed+3);assert.equal(p.stock[123],oldRevive+2);
 
 // Full pack still accepts medicine to its separate reserve; blocked stacks stay in the box.
-p=fresh();r=null;menu='';launch(0);r.foes=[];r.x=526;r.y=1100;
+p=fresh();r=null;menu='';launch(0,3);r.foes=[];r.x=526;r.y=1100;
 r.bag={142:1,143:1,157:1,172:1};r.boxes=[{x:r.x,y:r.y,k:4,items:{121:4,146:1},native:{121:4,146:1}}];
 interact();click('take-box:all');assert.equal(r.med,3);assert.equal(r.bag[121],undefined);
 assert.deepEqual(r.boxes[0].items,{121:1,146:1});assert.equal(r.loot,3);
@@ -477,7 +549,7 @@ click('close');assert.equal(menu,'Резонанс');click('mod:'+r.options[0]);
 console.log('PASS visible empty slots and quick controls, selection/double-click/take all, medicine overflow, live enemies and deferred resonance')
 
 // Symmetric multi-select and actual doubled delegated clicks on the backpack.
-p=fresh();r=null;menu='';launch(2);r.foes=[];r.x=526;r.y=1100;r.next=99;r.med=1;r.revive=0;
+p=fresh();r=null;menu='';launch(2,3);r.foes=[];r.x=526;r.y=1100;r.next=99;r.med=1;r.revive=0;
 r.bag={1:1,121:3,142:2,157:1};r.secure=[1,121];r.secureLimit={1:1,121:2};r.weaponRecords={1:[{mag:3,ammo:17,loan:false}]}
 r.boxes=[{x:r.x,y:r.y,k:4,items:{146:1},native:{146:1}}];interact();
 const chosenDOM={}
@@ -498,7 +570,7 @@ console.log('PASS symmetric backpack selection, two clicks + double click after 
 
 
 // Medical pockets are visible separately, old saves still show generic charges.
-p=fresh();r=null;menu='';launch(1);r.foes=[];r.med=1;r.revive=0;r.bag={121:3,123:2};r.secure=[121];r.secureLimit={121:2}
+p=fresh();r=null;menu='';launch(1,3);r.foes=[];r.med=1;r.revive=0;r.bag={121:3,123:2};r.secure=[121];r.secureLimit={121:2}
 assert.ok(healingLabel().includes('Лечение 1/3'))
 click('open:Груз');assert.ok(panel().includes('Стартовый / прежний запас лечения'))
 click('loot:121');assert.ok(panel().includes('data-a="refill-med:121"'))
@@ -515,7 +587,7 @@ const stock121=p.stock[121]||0,stock123=p.stock[123]||0;end(true,'test');assert.
 console.log('PASS visible separate healing pockets, HUD action, legacy charges, safe refill, exact item persistence and auto revive')
 
 // Q/H taps versus hold menu; chosen medicine is never consumed on pristine health.
-p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2);r.foes=[];r.med=2;r.healingItems={121:1,122:1};r.hp=[...maxhp];
+p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2,3);r.foes=[];r.med=2;r.healingItems={121:1,122:1};r.hp=[...maxhp];
 const realTimeout=global.setTimeout,realClearTimeout=global.clearTimeout,heldTimer=[]
 global.setTimeout=(fn,ms,...args)=>ms===260?(heldTimer.push(fn),-heldTimer.length):realTimeout(fn,ms,...args)
 global.clearTimeout=id=>{if(typeof id!=='number'||id>=0)realClearTimeout(id)}
@@ -548,7 +620,7 @@ global.setTimeout=realTimeout;global.clearTimeout=realClearTimeout;
 }
 
 // Real slot swaps preserve ammo and physical ownership; same-ID rejects; full pack exchange atomic.
-p=fresh();p.gear.gun=2;delete p.gear.alt;launch(2);r.foes=[];r.next=99;r.mag[2]=3;r.ammo[2]=7;r.bag={5:1};r.secure=[5];r.secureLimit={5:1}
+p=fresh();p.gear.gun=2;delete p.gear.alt;launch(2,3);r.foes=[];r.next=99;r.mag[2]=3;r.ammo[2]=7;r.bag={5:1};r.secure=[5];r.secureLimit={5:1}
 click('open:Груз');click('loot:5');click('raid-equip:gun');assert.equal(r.g.gun,5);assert.equal(r.bag[2],1);assert.equal(r.bag[5],undefined);assert.deepEqual(r.weaponRecords[2],[{mag:3,ammo:7,loan:false}]);assert.equal(r.secureLimit[5],undefined)
 click('loot:2');click('raid-equip:gun');assert.equal(r.g.gun,2);assert.equal(r.mag[2],3);assert.equal(r.ammo[2],7);assert.equal(r.bag[5],1)
 r.bag[2]=1;assert.notEqual(equipRaidWeapon(2,'alt'), '');delete r.bag[2];
@@ -559,25 +631,28 @@ click('inspect:bag:2');click('transfer:put:1');click('inspect:box:2');click('rai
 click('inspect:bag:6');click('raid-equip:alt');assert.equal(r.g.alt,6);assert.equal(r.ammo[6],ammo6)
 
 // Starter pistol loan cannot turn into a warehouse item on successful extraction.
-p=fresh();const origStock0=p.stock[0]||0,origStock7=p.stock[7]||0,origGear=JSON.stringify(p.gear);launch(1);r.foes=[];r.bag={7:1};click('open:Груз');click('loot:7');click('raid-equip:gun');
+p=fresh();const origStock0=p.stock[0]||0,origStock7=p.stock[7]||0,origGear=JSON.stringify(p.gear);launch(1,3);r.foes=[];r.bag={7:1};click('open:Груз');click('loot:7');click('raid-equip:gun');
 assert.equal(r.g.gun,7);assert.equal(r.weaponRecords[0][0].loan,true);assert.equal(r.loanSlot,false)
 end(true,'test');assert.equal(p.stock[0]||0,origStock0);assert.equal(p.stock[7],origStock7+1);assert.equal(JSON.stringify(p.gear),origGear)
 console.log('PASS tap/hold chooser, explicit healing selection, atomic raid weapon exchange, reversible ammo and starter loan protection')
 
 // All raid panels stay live; only explicit Pause freezes time/combat and remembers what was open.
-p=fresh();r=null;launch(1);r.foes=[];r.x=526;r.y=1100;scene=[];r.next=2;const raidEsc={code:'Escape',repeat:false,preventDefault(){}};
+p=fresh();r=null;launch(1,3);r.foes=[];r.x=526;r.y=1100;scene=[];r.next=2;const raidEsc={code:'Escape',repeat:false,preventDefault(){}};
 for(const panelName of ['Груз','Настройки','Справка','Профиль']){
  click('open:'+panelName);const time=r.t,x=r.x,y=r.y,shots=r.num;keys.KeyD=true;keys.KeyJ=true;fire=true;tick(.10)
  assert.equal(menu,panelName);assert.ok(r.t>time);assert.equal(r.x,x);assert.equal(r.y,y);assert.equal(r.num,shots)
  assert.ok(mock.innerHTML.includes('raid-pause-button'))
+ listeners.keydown(raidEsc);assert.equal(menu,'');tick(.1);assert.ok(r.t>time)
  listeners.keydown(raidEsc);assert.equal(menu,'Пауза');const pauseTime=r.t;tick(.5);assert.equal(r.t,pauseTime)
- listeners.keydown(raidEsc);assert.equal(menu,panelName);tick(.1);assert.ok(r.t>pauseTime);click('close')
+ listeners.keydown(raidEsc);assert.equal(menu,'');tick(.1);assert.ok(r.t>pauseTime)
+ click('open:'+panelName);click('pause');tick(.1);click('close');assert.equal(menu,panelName);click('close')
 }
 click('open:Груз');r.xp=0;gain(2);assert.equal(menu,'Груз');assert.ok(r.options.length);const choices=[...r.options]
-listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(menu,'Груз');assert.deepEqual(r.options,choices)
+click('pause');assert.equal(menu,'Пауза');click('close');assert.equal(menu,'Груз');assert.deepEqual(r.options,choices)
 click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);const rt=r.t;tick(.1);assert.ok(r.t>rt)
-click('pause');tick(.5);assert.equal(r.t,rt+.1);click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);click('mod:'+choices[0]);assert.equal(menu,'')
-click('quick:weapon');assert.equal(quickMenu,'weapon');listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(quickMenu,'weapon');click('quick-close')
+click('pause');tick(.5);assert.equal(r.t,rt+.1);click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(r.optionsHidden,true);assert.ok(mock.innerHTML.includes('resume-resonance'));assert.deepEqual(r.options,choices);click('resume-resonance');assert.equal(menu,'Резонанс');click('mod:'+choices[0]);assert.equal(menu,'');assert.equal(r.optionsHidden,undefined)
+click('quick:weapon');assert.equal(quickMenu,'weapon');listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(quickMenu,'');listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(menu,'');click('quick:weapon');click('pause');click('close');assert.equal(quickMenu,'weapon');click('quick-close')
+r.boxes=[{x:r.x,y:r.y,k:4,items:{157:1},native:{157:1}}];interact();assert.equal(menu,'Контейнер');listeners.keydown(raidEsc);assert.equal(menu,'');big=true;listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(big,false);listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');
 listeners.blur();assert.equal(menu,'');const blurT=r.t;tick(.1);assert.ok(r.t>blurT)
 // Enemy attacks remain active behind a settings panel; timeout settles the raid from that panel.
 click('open:Настройки');r.x=526;r.y=1145;r.foes=[];spawn(r.x+110,r.y,1);r.foes.at(-1).cd=0;r.foes.at(-1).t=4;tick(.1);assert.ok(r.shots.some(s=>s.enemy))
@@ -611,8 +686,8 @@ expiry=p.contracts[0][0].readyAt;p=JSON.parse(JSON.stringify(p));ct+=1000;ensure
 for(let k=0;k<2;k++)for(let j=0;j<3;j++)assert.ok(contractDef(1,j).minutes>contractDef(0,j).minutes);
 assert.equal(claimContract(2,0),false);assert.equal(claimContract(0,-1),false);
 // Actual raid completion settles contract progress only once, per the original gameplay.
-p=fresh();launch(0);r.kills=3;r.loot=2;end(false,'test');assert.equal(p.contracts[0][0].progress,3);assert.equal(p.contracts[0][1].progress,0);assert.equal(p.contracts[0][2].progress,0);
-launch(0);r.kills=2;r.loot=8;end(true,'test');assert.equal(p.contracts[0][0].progress,5);assert.equal(p.contracts[0][1].progress,1);assert.equal(p.contracts[0][2].progress,8);
+p=fresh();launch(0,3);r.kills=3;r.loot=2;end(false,'test');assert.equal(p.contracts[0][0].progress,3);assert.equal(p.contracts[0][1].progress,0);assert.equal(p.contracts[0][2].progress,0);
+launch(0,3);r.kills=2;r.loot=8;end(true,'test');assert.equal(p.contracts[0][0].progress,5);assert.equal(p.contracts[0][1].progress,1);assert.equal(p.contracts[0][2].progress,8);
 Date.now=realNow;console.log('PASS recurring contract UI, actual raid settlement, legacy payment, persisted countdown, midnight, expiry and double claim prevention');
 // Unified suit IDs preserve all other identities, rarity and equivalent protection.
 assert.equal(D.length,250);assert.equal(activeItems.length,240);
@@ -624,7 +699,7 @@ for(let i=95;i<=109;i++){
 assert.deepEqual(containerLoot(4,95,()=>0,false),{97:1});
 p=fresh();assert.equal(p.stock[97],1);assert.equal(p.gear.armor,97);p.stock={95:2,96:3,97:4,98:1,109:1,157:9};p.gear.armor=96;p.wear={95:7,96:2,97:5,2:14};p.fav=[95,96,157];p.lock=[98,99];p.jobs=[{i:99,at:1},{i:104,at:2},{i:2,at:3}];p.level=5;p.xp=52;p.zone=3;
 const cashBefore=p.cash;const pointsBefore=p.points;
-launch(2);r.bag={95:2,96:3,97:1,157:4};r.secure=[95,157];r.boxes=[{x:500,y:500,k:4,i:98,items:{98:2,99:3,100:1},native:{98:1,99:2},taken:false},{x:600,y:600,k:4,i:101,taken:false},{x:700,y:700,k:15,i:239}];r.armor=17;
+launch(2,3);r.bag={95:2,96:3,97:1,157:4};r.secure=[95,157];r.boxes=[{x:500,y:500,k:4,i:98,items:{98:2,99:3,100:1},native:{98:1,99:2},taken:false},{x:600,y:600,k:4,i:101,taken:false},{x:700,y:700,k:15,i:239}];r.armor=17;
 migrateSuitState(p);assert.deepEqual(p.stock,{97:9,100:1,109:1,157:9});assert.equal(r.g.armor,97);assert.equal(r.armor,17);assert.deepEqual(r.bag,{97:6,157:4});assert.deepEqual(r.secure,[97,157]);assert.equal(r.secureLimit[97],2);
 assert.deepEqual(r.boxes[0].items,{100:6});assert.deepEqual(r.boxes[0].native,{100:3});assert.equal(r.boxes[0].i,100);assert.equal(r.boxes[1].i,103);assert.equal(r.boxes[2].i,239);assert.deepEqual(p.wear,{97:7,2:14});assert.deepEqual(p.fav,[97,157]);assert.deepEqual(p.lock,[100]);assert.deepEqual(p.jobs.map(j=>j.i),[100,106,2]);assert.equal(p.cash,cashBefore);assert.equal(p.points,pointsBefore);assert.equal(p.level,5);assert.equal(p.xp,52);assert.equal(p.zone,3);
 const snapshot=JSON.stringify(p);migrateSuitState(p);assert.equal(JSON.stringify(p),snapshot);

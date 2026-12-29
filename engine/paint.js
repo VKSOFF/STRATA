@@ -40,16 +40,17 @@ function playerWidth(i,ship){
  const height=i<=3||i===7?standing:standing*img.height/actor[0].height
  return height*img.width/img.height
 }
-const riverX=y=>expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
-const riverWidth=()=>expandedWorld()?108:85
-const bridges=[1560,3180]
+const hasWater=zone=>v4World()?!!sectorProfiles[zone]?.wet:zone<6
+const riverX=y=>v4World()&&riverConfig?riverConfig.center+riverConfig.amp*Math.sin(y*riverConfig.frequency+riverConfig.phase)+riverConfig.secondary*Math.sin(y*.0046+riverConfig.phase):expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
+const riverWidth=()=>v4World()&&riverConfig?riverConfig.width:expandedWorld()?108:85
+let bridges=[1560,3180]
 const bridgeHalf=154,bridgeLane=41,bridgeRiseMax=33
 function bridgeId(x,y,zone){
- return expandedWorld()&&zone<6?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
+ return expandedWorld()&&hasWater(zone)?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
 }
 function bridgeAt(x,y,zone){return !!bridgeId(x,y,zone)}
 function riverDepth(x,y,zone){
- if(zone>=6)return 0;
+ if(!hasWater(zone))return 0;
  const d=Math.abs(x-riverX(y)),bank=riverWidth();
  return d<bank*.647?2:d<bank?1:0;
 }
@@ -88,7 +89,7 @@ function reliefTint(a){
   // Smooth double-lobed crown with fine undulations instead of a polygonal plateau.
   return Math.max(0,base*(.92+.19*Math.sin(u*4.3-v*2.2+a.phase)+.15*Math.cos(v*5.2+u)+.09*Math.sin(u*9+v*6+a.phase)))
  }
- const texture=reliefTexture(r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
+ const texture=reliefTexture(alienWorld()?alienGroundTile(Math.floor(a.x/416)*416,Math.floor(a.y/416)*416,r.z):r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
  const surfaceAt=(x,y)=>{const xx=((Math.floor(x)%416)+416)%416,yy=((Math.floor(y)%416)+416)%416,k=(yy*416+xx)*4;return texture?[texture[k],texture[k+1],texture[k+2]]:null}
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
   const u=(i+.5-w/2)*scale/a.rx,projected=(j+.5-h/2)*scale/a.ry
@@ -137,6 +138,7 @@ const houseColors=[
  ['#697087','#444a68','#9699ac','#343b52','#b4cbe0']
 ]
 function buildingFloor(b){
+ if(alienWorld())return alienBuildingFloor(b,r.z)
  const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h
  rect(left-13,top+9,w+24,h+16,'#080c1a70')
  rect(left,top,w,h,'#343747')
@@ -154,6 +156,7 @@ function buildingFloor(b){
  }
 }
 function buildingRoof(b){
+ if(alienWorld())return alienBuildingRoof(b,r.z)
  const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h;
  const inside=insideBuilding(r.x,r.y,b,5)
  if(inside){
@@ -251,7 +254,78 @@ function swimmingPlayer(o,t,depth){
  }
  c.restore();waterRipples(o.x,o.y,width,t);
 }
-function ordinaryBoxWidth(){return expandedWorld()?39:33}
+// Appearance is a pure coordinate hash, independent of item generation and save state.
+const crateNames=['Медшкаф','Шкафчик','Инструментальный кейс','Технический ящик','Дорожная сумка','Патронный ящик','Деревянный ящик','Контейнер-бочка','Грузовая связка','Электронный блок']
+const crateWidths=[20,22,28,30,29,27,30,24,30,28]
+const crateCache=new Map()
+function boxHash(o){return (Math.imul(Math.round(o.x*16),0x9e3779b1)^Math.imul(Math.round(o.y*16),0x85ebca6b)^Math.imul(o.k||0,0xc2b2ae35)^Math.imul(r?.mapSeed||0,0x27d4eb2d))>>>0}
+function crateStyle(o){const hash=boxHash(o);return (hash^(hash>>>16))>>>0}
+function crateVariant(o){return crateStyle(o)%crateNames.length}
+function ordinaryBoxWidth(o){return o?crateWidths[crateVariant(o)]:29}
+function crateArt(i){
+ if(crateCache.has(i))return crateCache.get(i)
+ const sizes=[[22,36],[23,40],[34,21],[34,26],[34,22],[31,20],[34,30],[25,32],[35,24],[32,29]]
+ const [w,h]=sizes[i],img=surface(w,h),g=img.getContext('2d'),out='#20192c'
+ function r(x,y,a,b,col){g.fillStyle=col;g.fillRect(x,y,a,b)}
+ function shell(top,front,side,hi){
+  // Square pixels, chamfered top and right side; silhouette ends at the ground.
+  r(6,0,w-10,2,out);r(2,2,w-3,3,out);r(0,5,w-1,h-8,out);r(2,h-3,w-4,2,out)
+  r(6,1,w-11,2,hi);r(4,3,w-8,3,top);r(2,6,w-8,h-8,front)
+  r(w-6,5,4,h-8,side);r(w-7,6,1,h-9,out);r(3,6,w-12,1,hi)
+  r(2,h-3,w-9,1,side);r(4,h-2,3,2,out);r(w-10,h-2,3,2,out)
+  // Scuffs and rivets are painted into the pixel sheet, not separate scene objects.
+  for(const [x,y] of [[4,8],[w-10,8],[4,h-5],[w-10,h-5]])r(x,y,1,1,hi)
+  r(5,h-5,2,1,side);r(w-12,10,3,1,side)
+ }
+ switch(i){
+ case 0: // Field medical cabinet, cross and recessed drawer.
+  shell('#d0d5c9','#859a91','#4b5a68','#edf4d8')
+  r(5,9,10,15,'#afc6b6');r(9,12,4,9,'#a93248');r(6,15,10,3,'#a93248');r(5,25,11,7,'#46696f');r(8,27,6,2,'#d9e3ca');break
+ case 1: // Vertical steel locker, stepped vents and latch.
+  shell('#8291a3','#52677c','#323d55','#b6c3ca')
+  r(5,9,12,26,'#354558');r(6,10,10,24,'#64798b');for(let y=12;y<21;y+=3)r(7,y,8,1,'#243047')
+  r(14,24,2,6,'#bbc3b6');r(5,35,12,1,'#222b42');break
+ case 2: // Hard-shell tool case, top handle and steel corner locks.
+  shell('#839398','#364f65','#283444','#b2b6aa');r(13,0,9,4,out);r(15,1,5,2,'#bec3bf')
+  r(4,10,24,2,out);r(7,8,4,7,'#dcb86d');r(23,8,4,7,'#dcb86d');r(5,15,22,2,'#6b8795');break
+ case 3: // Broad ribbed equipment crate.
+  shell('#b68a50','#86643a','#473d36','#eedca2');r(3,10,25,2,'#503a2b')
+  for(let x=6;x<28;x+=7){r(x,8,3,15,'#403935');r(x,8,1,14,'#bd9863')}
+  r(13,9,7,5,'#4e4e53');r(15,10,3,2,'#bdb9ac');break
+ case 4: // Soft duffel with rounded edges, canvas folds and straps.
+  r(8,0,19,3,out);r(10,1,15,2,'#829474');r(5,3,26,4,out);r(1,7,32,12,out);r(4,19,26,3,out)
+  r(7,4,22,4,'#84936f');r(3,8,28,10,'#4b6352');r(6,18,23,2,'#36443f')
+  r(10,4,4,15,'#b69a69');r(22,4,4,15,'#b69a69');r(13,7,10,3,'#202e31');r(15,7,6,1,'#d2c49b')
+  r(5,10,6,1,'#8ea68b');r(27,11,3,5,'#304743');break
+ case 5: // Military latch box, olive plating, orange warning strip.
+  shell('#84936c','#536d4c','#314339','#bec294');r(3,8,23,2,'#182c2c');r(11,10,9,7,'#344e42')
+  r(13,11,5,4,'#c0bb8f');r(5,14,5,3,'#dcb671');r(24,7,2,9,'#929b74');break
+ case 6: // Rough timber crate and diagonal brace.
+  shell('#bc986b','#856040','#4e3729','#f0c894');for(let y=9;y<27;y+=5)r(3,y,25,1,'#3c2928')
+  for(let y=8;y<27;y++){const x=6+Math.floor((y-8)*.86);r(x,y,4,1,'#b18a5d')}
+  r(4,7,3,20,'#bd9b71');r(25,7,3,20,'#bd9b71');r(7,8,2,2,out);r(23,24,2,2,out);break
+ case 7: // Salvage drum with rolled shoulders, metal bands and hazard plate.
+  r(6,0,13,3,out);r(7,1,11,2,'#829498');r(2,3,21,26,out);r(5,29,15,3,out);r(5,3,15,5,'#92a0a4')
+  r(4,8,16,20,'#866255');r(20,8,1,20,'#493943');for(let y of [10,23]){r(3,y,19,3,'#b1b1ad');r(3,y+2,19,1,'#4f4e57')}
+  r(8,15,9,6,'#dcb775');r(11,16,3,4,'#4c4654');break
+ case 8: // Strapped small parcels gathered as one stash.
+  r(1,7,17,17,out);r(17,0,17,24,out);r(3,9,13,13,'#937457');r(19,2,13,20,'#78929a')
+  r(3,9,13,3,'#c9a578');r(19,2,13,3,'#c0c4ae');r(9,9,4,13,'#353f50');r(24,2,4,20,'#354756')
+  r(3,17,29,2,'#4d555b');r(20,6,3,3,'#e1c995');break
+ case 9: // Radio/electronics enclosure, glowing status marks and vents.
+  shell('#718f9e','#49657f','#28384c','#adc2c8');r(6,9,19,10,'#273347');r(7,10,12,7,'#204149')
+  r(9,12,8,2,'#73cdc0');r(21,11,2,2,'#e9b86b');for(let y=21;y<27;y+=2)r(5,y,17,1,'#243748');break
+ }
+ crateCache.set(i,img);return img
+}
+function drawCrate(o,x,y,width,t,depth){
+ const img=crateArt(crateVariant(o)),hash=crateStyle(o),flip=hash&256?-1:1,angle=Number.isFinite(o.lean)?clamp(o.lean,-.16,.16)*flip:((hash>>>10)%5-2)*.034
+ if(depth)return waterContainer(img,x,y,width,t,depth)
+ const h=width*img.height/img.width
+ c.save();c.translate(Math.round(x),Math.round(y));c.scale(flip,1)
+ c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,width*.46,width*.12,0,0,6.3);c.fill()
+ c.rotate(angle);c.drawImage(img,-width/2,-h-Math.abs(Math.sin(angle))*width*.5,width,h);c.restore()
+}
 function boxEmergence(depth){return depth===2?.15:depth===1?.25:1}
 function waterContainer(img,x,y,width,t,depth){
  const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
@@ -366,8 +440,8 @@ function mapHUD(){
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
- if(r.z<6)for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
- if(expandedWorld()&&r.z<6)for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
+ if(hasWater(r.z))for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
+ if(expandedWorld()&&hasWater(r.z))for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
  for(const o of buildings)icon(o,'building',big?5:3)
  for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
  for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
@@ -413,7 +487,10 @@ function edgeCloud(x,y){
 function edgeColor(a,b,t){return a.map((v,i)=>Math.round(v+(b[i]-v)*t))}
 function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
  ctx.fillStyle=col
- if(forest){
+ if(forest==='fungus'){
+  ctx.fillRect(Math.round(x-1),Math.round(y-height*.76),3,Math.round(height*.76))
+  ctx.beginPath();ctx.ellipse(Math.round(x),Math.round(y-height*.78),Math.max(1,width*.55),Math.max(1,height*.15),0,0,Math.PI*2);ctx.fill()
+ }else if(forest){
   // Stepped, asymmetric conifers; crown and ground contact belong to the same silhouette.
   const k=Math.round(width/2),lean=Math.floor((seed-.5)*width*.36)
   const verts=[[x-1,y],[x-1,y-height*.13],[x-k,y-height*.13],[x-k*.48,y-height*.45],[x-k*.77,y-height*.45],[x-k*.29,y-height*.69],[x-k*.49,y-height*.69],[x+lean,y-height],[x+k*.47,y-height*.69],[x+k*.28,y-height*.69],[x+k*.84,y-height*.43],[x+k*.47,y-height*.43],[x+k,y-height*.13],[x+1,y-height*.13],[x+1,y]]
@@ -423,7 +500,7 @@ function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
  }
 }
 function makeEdgeTile(tx,ty,zone){
- const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=zone<6
+ const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=alienWorld()?(zone===2?'fungus':false):zone<6
  ctx.imageSmoothingEnabled=false
  const mask=ctx.createImageData(n,n),base=ctx.createImageData(n,n),fog=ctx.createImageData(n,n)
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
@@ -471,14 +548,14 @@ function drawWorldEdge(x,y,width,height,zone){
  if(x>=40+edgeDepth&&y>=40+edgeDepth&&x+width<=W-40-edgeDepth&&y+height<=H-40-edgeDepth)return
  const x0=Math.floor(x/edgeTile)*edgeTile,y0=Math.floor(y/edgeTile)*edgeTile
  const x1=Math.ceil((x+width)/edgeTile)*edgeTile,y1=Math.ceil((y+height)/edgeTile)*edgeTile
- const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')
+ const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')+':'+(alienWorld()?4:3)
  if(edgeView?.key!==key){
   // Stitch at native resolution before transforming: no fractional-pixel gaps between scaled tiles.
   const canvas=surface((x1-x0)/edgeScale,(y1-y0)/edgeScale),ctx=canvas.getContext('2d')
   ctx.imageSmoothingEnabled=false
   for(let tx=x0;tx<x1;tx+=edgeTile)for(let ty=y0;ty<y1;ty+=edgeTile){
    if(tx>=40+edgeDepth&&ty>=40+edgeDepth&&tx+edgeTile<=W-40-edgeDepth&&ty+edgeTile<=H-40-edgeDepth)continue
-   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty
+   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty+':'+(alienWorld()?4:3)
    let tile=edgeCache.get(tileKey)
    if(!tile){tile=makeEdgeTile(tx,ty,zone);edgeCache.set(tileKey,tile);if(edgeCache.size>100)edgeCache.delete(edgeCache.keys().next().value)}
    ctx.drawImage(tile,(tx-x0)/edgeScale,(ty-y0)/edgeScale)
@@ -495,11 +572,13 @@ function paint(t){
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
  const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
  cx=r.x-visibleW/2;cy=r.y-deckRise(r)-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
- for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
- rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
- for(const a of relief)if(Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
- if(r.z<6)for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth();rect(x-bank-5,y,bank*2+10,4,'#afe0da99');rect(x-bank,y,bank*2,4,'#3b7192eb');rect(x-bank*.647,y,bank*1.294,4,'#234b8cdb');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
- const visibleBridges=expandedWorld()&&r.z<6?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+ for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(alienWorld()?alienGroundTile(x,y,r.z):r.z>=6?media.steel:media.floor,x,y,416,416)
+ if(!alienWorld())rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
+ for(const a of relief)if((!alienWorld()||![6,7,9].includes(r.z))&&Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
+ if(alienWorld())drawAlienRoutes(cx,cy,visibleW,visibleH,r.z)
+ if(hasWater(r.z))for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth(),water=alienWorld()?alienTheme(r.z).water:['#afe0da','#3b7192','#234b8c'];rect(x-bank-5,y,bank*2+10,4,water[0]+'99');rect(x-bank,y,bank*2,4,water[1]+'eb');rect(x-bank*.647,y,bank*1.294,4,water[2]+'db');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,water[0]+'77')}
+ const visibleBridges=expandedWorld()&&hasWater(r.z)?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+
  for(const y of visibleBridges)bridgeSupports(y)
  drawWorldEdge(cx,cy,visibleW,visibleH,r.z)
  const visibleBuilding=buildings.filter(a=>Math.abs(a.x-r.x)<visibleW/2+a.w/2+25&&Math.abs(a.y-r.y)<visibleH/2+a.h/2+130)
@@ -529,11 +608,10 @@ function paint(t){
     if(boss||a.tag)label(a.tag||names[k],0,-head-15,gold,12,'center')
    }else if(a.w){
     if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
-    sprite(atlas[k],0,0,a.w);c.globalAlpha=1
+    sprite(alienWorld()?alienProp(k,r.z):atlas[k],0,0,a.w);c.globalAlpha=1
    }else{
-    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth();
-    if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
-    else sprite(atlas[k],0,0,size);
+    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth(a);
+    if(k===15)sprite(atlas[k],0,0,size);else drawCrate(a,0,0,size,t+x*.004+y*.006,depth);
     if(k===15&&!a.taken)label('◆',0,-90+Math.sin(t*4)*3,gold,13,'center')
    }
   })
@@ -556,14 +634,14 @@ function paint(t){
  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
  rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
- label(expandedWorld()?(r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
+ label(expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
  label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
- let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':ex?'[E]  Эвакуация':''
- if(info&&!big){rect(x-121,y+22,242,25,ink);label(info,x,y+39,mint,13,'center')}
+ let info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
+ if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint,12,'center')}
  mapHUD()
 }
 
