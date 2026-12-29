@@ -79,35 +79,61 @@ function shotFX(enemy=false,distance=0,kind=1,suppressed=false){
 }
 // Distance-based, transient footfalls; keep cadence out of saved raid state.
 const footCadence=new WeakMap()
-let footNoise,footVoices=0,lastFoot=[-Infinity,-Infinity]
-function footFX(mode,enemy,dx=0,distance=0){
+let footBuffers={},footRate=0,footVoices=0,lastFoot=[-Infinity,-Infinity]
+function footSurface(o,mode){
+ if(!r)return 'metal'
+ if(mode==='swim'||riverDepth(o.x,o.y,r.z))return 'water'
+ if(bridgeAt(o.x,o.y,r.z))return 'wood'
+ if(buildings.some(b=>insideBuilding(o.x,o.y,b)))return 'wood'
+ return r.z>=6?'metal':'soil'
+}
+// Soft impact under an uneven, delayed grass/dirt scuff. Separate material timbres
+// rely on different envelopes and noise bands, not a pitch-shifted common clang.
+function footSample(surface,rate,random=Math.random){
+ const buf=new Float32Array(Math.ceil(rate*.245)),co=(hz)=>1-Math.exp(-2*Math.PI*hz/rate)
+ const slow=co(145),mid=co(1150),high=co(2700)
+ let bass=0,body=0,treble=0
+ const wet=surface==='water',wood=surface==='wood',metal=surface==='metal'
+ const delay=.046+random()*.026,finish=.165+random()*.027,spread=.004+random()*.009
+ const bumps=Array.from({length:5},(_,i)=>[delay+i*.022+random()*.018,.3+random()*.7])
+ const hump=(t,start,width)=>{const d=(t-start)/width;return d>0?d*Math.exp(1-d):0}
+ for(let i=0;i<buf.length;i++){
+  const n=random()*2-1,t=i/rate
+  bass+=(n-bass)*slow;body+=(n-body)*mid;treble+=(n-treble)*high
+  const soft=hump(t,.002,.025),scrape=bumps.reduce((sum,[time,strength])=>sum+strength*hump(t,time,spread),0)
+  const tail=Math.min(1,Math.max(0,(.245-t)/.035))
+  let v
+  if(wet)v=.7*bass*soft+.72*(treble-body)*scrape+.23*body*hump(t,.014,.042)
+  else if(wood)v=1.1*bass*hump(t,.001,.015)+.25*body*hump(t,delay,.013)+.11*Math.sin(2*Math.PI*210*t)*hump(t,0,.009)
+  else if(metal)v=.8*body*hump(t,0,.009)+.22*Math.sin(2*Math.PI*510*t)*hump(t,0,.019)+.16*(treble-body)*hump(t,delay,.013)
+  else v=1.48*bass*soft+.26*body*hump(t,.016,.030)+.36*(treble-body)*scrape+.15*body*hump(t,finish,.010)
+  buf[i]=Math.max(-1,Math.min(1,v*tail))
+ }
+ return buf
+}
+function footFX(mode,enemy,dx=0,distance=0,surface=mode==='swim'?'water':'soil'){
  if(!volumePercent('fx')||!audio||audio.state!=='running'||footVoices>=(enemy?5:6)||distance>=430)return false
  const now=audio.currentTime,channel=+enemy
  if(now-lastFoot[channel]<(enemy?.07:.11))return false
  try{
-  if(!footNoise||footNoise.sampleRate!==audio.sampleRate){
-   const rate=audio.sampleRate;footNoise=audio.createBuffer(1,Math.ceil(rate*.17),rate)
-   const buf=footNoise.getChannelData(0)
-   let low=0
-   for(let i=0;i<buf.length;i++){
-    const noise=Math.random()*2-1,t=i/rate
-    low=.83*low+.17*noise
-    buf[i]=(.58*low+.42*noise)*Math.min(1,t/.003)*Math.exp(-t*24)
-   }
-  }
-  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain()
+  const rate=audio.sampleRate
+  if(footRate!==rate){footBuffers={};footRate=rate}
+  if(!footBuffers[surface])footBuffers[surface]=Array.from({length:4},()=>{
+   const samples=footSample(surface,rate),buffer=audio.createBuffer(1,samples.length,rate)
+   buffer.getChannelData(0).set(samples);return buffer
+  })
+  const src=audio.createBufferSource(),gain=audio.createGain()
   const pan=enemy&&audio.createStereoPanner?audio.createStereoPanner():null
-  const wet=mode==='swim',quiet=mode==='crouch',run=mode==='sprint'
-  const gainAt=(wet?.32:quiet?.20:run?.48:.35)*(enemy?.83*(1-distance/430)**1.5:1)
-  src.buffer=footNoise;src.playbackRate.value=(wet?.83:1.04)+Math.random()*.23
-  filter.type=wet?'bandpass':'lowpass';filter.frequency.value=wet?1550:quiet?760:run?1450:1150
-  gain.gain.setValueAtTime(Math.max(.0005,gainAt),now)
-  gain.gain.exponentialRampToValueAtTime(.0001,now+.115)
-  src.connect(filter);filter.connect(gain)
+  const quiet=mode==='crouch',run=mode==='sprint'
+  const gainAt=(quiet?.25:run?.68:.49)*(enemy?.83*(1-distance/430)**1.5:1)
+  src.buffer=footBuffers[surface][Math.floor(Math.random()*4)]
+  src.playbackRate.value=.93+Math.random()*.14
+  gain.gain.setValueAtTime(Math.max(.0005,gainAt*(.85+Math.random()*.3)),now)
+  src.connect(gain)
   if(pan){pan.pan.value=clamp(dx/330,-.85,.85);gain.connect(pan);pan.connect(fxOutput())}
   else gain.connect(fxOutput())
-  src.onended=()=>{footVoices--;src.disconnect();filter.disconnect();gain.disconnect();pan?.disconnect()}
-  src.start(now);src.stop(now+.16);footVoices++;lastFoot[channel]=now
+  src.onended=()=>{footVoices--;src.disconnect();gain.disconnect();pan?.disconnect()}
+  src.start(now);src.stop(now+.27);footVoices++;lastFoot[channel]=now
   return true
  }catch{return false}
 }
@@ -121,7 +147,7 @@ function trackFootstep(o,x,y,mode,enemy=false){
  const prev=footCadence.get(o)
  const phase=(prev?.mode===mode?prev.phase:.66)+moved/stride
  footCadence.set(o,{mode,phase:phase%1})
- if(phase>=1)footFX(mode,enemy,enemy?o.x-r.x:0,distance)
+ if(phase>=1)footFX(mode,enemy,enemy?o.x-r.x:0,distance,footSurface(o,mode))
 }
 function beep(f,t=.1){
  if(!audio||audio.state!=='running'||!volumePercent('fx'))return
@@ -337,7 +363,7 @@ async function start(){
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
  if(r&&view==='raid'&&(!menu||menu==='Контейнер')&&t-ts>10000){save();ts=t}
  if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
- paint(t/1000);requestAnimationFrame(frame)
+ refreshHealingHUD();paint(t/1000);requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
 }

@@ -167,7 +167,7 @@ function swimmingPlayer(o,t,depth){
  }
  c.restore();waterRipples(o.x,o.y,width,t);
 }
-function boxEmergence(depth){return depth===2?.06:depth===1?.15:1}
+function boxEmergence(depth){return depth===2?.15:depth===1?.25:1}
 function waterContainer(img,x,y,width,t,depth){
  const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
  const phase=t*2.9+x*.011+y*.017,roll=depth===2?Math.sin(phase)*.045:0,bob=depth===2?Math.cos(phase)*.8:0;
@@ -193,8 +193,7 @@ function mapHUD(){
  function dot(o,d,col,str){let u=a*o.x/W,v=b*o.y/H;circle(u,v,d,col,true);if(str&&big)label(str,u,v-10,col,11,'center')}
  if(r.z<6)for(let y=0;y<H;y+=20)dot({x:riverX(y),y},a*riverWidth()/W,'#44789b')
  for(const a of buildings)dot(a,big?4:2.5,'#e6bb86',a.variant===0?'Склад':null)
- for(let o of r.boxes)if(!o.taken&&(perk(13)||dist(o,r)<(hot(20)?800:360)))dot(o,1.8,o.k===5?gold:'#c3d6ff')
- for(let e of r.foes)if(dist(r,e)<(hot(20)?480:244)||e.k>=4)dot(e,e.k>=4?4:2,red)
+ for(let e of r.foes)if(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4)dot(e,e.k>=4?4:2,red)
  dot(home,4,mint,'Взлёт');dot(secret,4,'#bc93ff','Шлюз');if(!r.log)dot(signal,4,gold,'Сигнал')
  dot(r,4,white);c.restore()
 }
@@ -218,7 +217,7 @@ function paint(t){
   circle(a.x,a.y,a===home?115:105,mint);
   upright(a.x,a.y,()=>{sprite(atlas[a===home?8:10],0,10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',0,-128,mint,12,'center')})
  }
- let rows=[...scene,...visibleBuilding,...r.boxes.filter(a=>!a.taken||a.items),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+230&&Math.abs(a.y-r.y)<visibleH/2+295).sort((a,b)=>(a.h?a.y+a.h/2:a.y)-(b.h?b.y+b.h/2:b.y))
+ let rows=[...scene,...visibleBuilding,...r.boxes.filter(a=>a.k!==15||!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+230&&Math.abs(a.y-r.y)<visibleH/2+295).sort((a,b)=>(a.h?a.y+a.h/2:a.y)-(b.h?b.y+b.h/2:b.y))
  for(const a of rows){
   const {x,y,k}=a
   if(a.h){buildingRoof(a);continue}
@@ -237,7 +236,7 @@ function paint(t){
     const depth=k===15?0:riverDepth(x,y,r.z),size=k===15?82:expandedWorld()?54:45;
     if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
     else sprite(atlas[k],0,0,size);
-    if(!a.taken)label('◆',0,-(k===15?90:depth?21:size+3)+Math.sin(t*4)*3,k===15?gold:colors[rank(a.i)],13,'center')
+    if(k===15&&!a.taken)label('◆',0,-90+Math.sin(t*4)*3,gold,13,'center')
    }
   })
  }
@@ -254,7 +253,8 @@ function paint(t){
  let a=weapon(),i=r.g.gun,L=nearby(),ex=exitPoint(),x=w/2,y=h/2
  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
- rect(x-120,12,240,40,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
+ rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
+ label(expandedWorld()?(r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
  label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'∞')+'   ✹ '+r.bombs,x,h-38,white,14,'center')

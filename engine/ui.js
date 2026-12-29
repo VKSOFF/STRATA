@@ -37,6 +37,22 @@ function storageAllows(changes){
 }
 function storageWarning(){tell('Склад заполнен · освободи ячейку или улучши склад')}
 const gearSlot=i=>i<45?'gun':D[i]?.slot
+const validGear=(slot,i)=>Object.hasOwn(slots,slot)&&!!D[i]&&(slot==='gun'||slot==='alt'?i<45:D[i].slot===slot&&canonicalItem(i)===i)
+const fitsGear=(slot,i)=>validGear(slot,i)&&p.stock[i]>0&&storageAllows([[i,-1],...(p.gear[slot]!=null?[[p.gear[slot],1]]:[])])
+function gearGrid(){
+ const g=p.gear
+ return '<div class="grid gear-grid">'+Object.keys(slots).map(k=>{
+  const opened=s.gearSlot===k
+  const head=B('gear-slot:'+k,g[k]==null?'<small>'+slots[k]+'</small>':item(g[k],slots[k]),opened?'gear-trigger sel':'gear-trigger').replace('<button ','<button aria-expanded="'+opened+'" ')
+  if(!opened)return '<div class="gear-cell">'+head+'</div>'
+  const candidates=ids(p.stock).filter(i=>validGear(k,i))
+  return '<div class="gear-cell gear-open">'+head+'<div class="gear-picker"><div class="gear-picker-title"><b>'+slots[k]+'</b>'+B('gear-dismiss','✕')+'</div>'+
+   '<small>Выбери замену со склада</small><div class="gear-candidates">'+(candidates.map(i=>B('gear-candidate:'+k+':'+i,item(i,'×'+p.stock[i]),s.id===i?'sel':'')).join('')||'<p>Подходящих предметов нет.</p>')+'</div>'+
+   (candidates.includes(s.id)?P('equip:'+k,g[k]==null?'Установить':'Заменить',!fitsGear(k,s.id)):'')+
+   (g[k]!=null?B('off:'+k,'Снять в хранилище','',!storageAllows([[g[k],1]])):'')+'</div></div>'
+ }).join('')+'</div>'
+}
+
 function comparison(i,slot=gearSlot(i)){
  const d=D[i],g=p.gear;if(!d||!slot||!['gun','alt','armor','bag','safe','bomb','round',...mods.map((_,n)=>'m'+n)].includes(slot))return ''
  const current=g[slot],next={...g,[slot]:i},lines=[]
@@ -73,9 +89,37 @@ function comparison(i,slot=gearSlot(i)){
 function inspectMenu(){return ['Склад','Биржа','Каталог','Верстак'].includes(menu)}
 function inspector(){
  const i=s.id,d=D[i],g=p.gear,m=menu==='Биржа',cat=menu==='Каталог',work=menu==='Верстак',own=p.stock[i]
- if(!d)return '<div class="inspector-empty"><h3>Сведения о предмете</h3><p>Выбери предмет в списке. Здесь будут характеристики и сравнение.</p></div>'
- const a=gun(i,g),actions=work?P('make:'+s.recipe,'Создать · '+(ready(s.recipe)?'20 с':'недоступно'),!ready(s.recipe)):[m&&d.trade?P('buy','Купить · '+price(i),p.cash<price(i)||!storageAllows([[i,1]])):'',own&&d.slot&&!cat?P('equip:'+d.slot,'Надеть'):'',own&&i<45&&!cat?B('equip:alt','В запас'):'',own&&i<45&&p.wear[i]&&!cat?B('repair','Ремонт · 300','',p.cash<300):'',own&&d.trade&&!cat?B('sell','Продать · '+sell(i)):'',own&&!m&&!cat&&salvage(i)?B('salvage','Разобрать ×1'):'',own&&d.trade&&m&&online?B('list','Выставить'):'',i===123&&!cat?B('barter','Обменять 3 лома','',!(p.stock[157]>=3)):''].join('')
- return '<div class="inspector-title"><h3>Предмет</h3>'+B('dismiss-inspector','✕')+'</div>'+detailCard(i)+(i<45?`<small>Износ: ${Math.floor(p.wear[i]||0)}%</small>`:'')+comparison(i)+(m&&!storageAllows([[i,1]])?'<p class="warn">Склад заполнен: нет свободной ячейки.</p>':'')+(work?'<p>Провод ×1 · Лом ×2'+(s.recipe>2?' · Схема '+(s.recipe-2):'')+'</p>'+(!craftFits(s.recipe)?'<p class="warn">Склад заполнен: освободи ячейку.</p>':''):'')+'<div class="inspector-actions">'+actions+'</div>'
+ if(!d||s.inspectorHidden)return '<div class="inspector-empty"><h3>Сведения о предмете</h3><p>Выбери предмет в списке. Здесь будут характеристики и сравнение.</p></div>'
+ const selectedSlot=menu==='Склад'&&s.gearSlot&&validGear(s.gearSlot,i)?s.gearSlot:null
+ const a=gun(i,g),actions=work?P('make:'+s.recipe,'Создать · '+(ready(s.recipe)?'20 с':'недоступно'),!ready(s.recipe)):[m&&d.trade?P('buy','Купить · '+price(i),p.cash<price(i)||!storageAllows([[i,1]])):'',selectedSlot?P('equip:'+selectedSlot,g[selectedSlot]==null?'Установить · '+slots[selectedSlot]:'Заменить · '+slots[selectedSlot],!fitsGear(selectedSlot,i)):own&&d.slot&&!cat?P('equip:'+d.slot,'Надеть'):'',!selectedSlot&&own&&i<45&&!cat?B('equip:alt','В запас'):'',own&&i<45&&p.wear[i]&&!cat?B('repair','Ремонт · 300','',p.cash<300):'',own&&d.trade&&!cat?B('sell','Продать · '+sell(i)):'',own&&!m&&!cat&&salvage(i)?B('salvage','Разобрать ×1'):'',own&&d.trade&&m&&online?B('list','Выставить'):'',i===123&&!cat?B('barter','Обменять 3 лома','',!(p.stock[157]>=3)):''].join('')
+ return '<div class="inspector-title"><h3>Предмет</h3>'+B('dismiss-inspector','✕')+'</div>'+detailCard(i)+(i<45?`<small>Износ: ${Math.floor(p.wear[i]||0)}%</small>`:'')+comparison(i,selectedSlot||gearSlot(i))+(m&&!storageAllows([[i,1]])?'<p class="warn">Склад заполнен: нет свободной ячейки.</p>':'')+(work?'<p>Провод ×1 · Лом ×2'+(s.recipe>2?' · Схема '+(s.recipe-2):'')+'</p>'+(!craftFits(s.recipe)?'<p class="warn">Склад заполнен: освободи ячейку.</p>':''):'')+'<div class="inspector-actions">'+actions+'</div>'
+}
+const healingLabel=()=>`Лечение ${r?.med||0}/${healingCap('med')} · ◉ ${r?.revive||0}/${healingCap('revive')}`
+const canHeal=()=>!!r&&!r.dead&&!r.heal&&r.med>0&&health()<amt(maxhp)
+function healingPanel(){
+ const entries=field=>{
+  let legacy=r[field]||0
+  const cards=healingIds(field).map(i=>{
+   const n=Math.min(legacy,r.healingItems[i]);legacy-=n
+   return n?'<div class="tile">'+item(i,'×'+n)+'</div>':''
+  })
+  if(legacy)cards.push('<div class="tile"><span>'+ (field==='med'?'Стартовый / прежний запас лечения':'Стартовый / прежний реаниматор')+' ×'+legacy+'</span></div>')
+  return cards.join('')||'<small>Пусто</small>'
+ }
+ return '<div class="healing-panel"><h3>Запас лечения</h3><div class="healing-columns"><section><b>Аптечки '+(r.med||0)+'/3</b><div class="grid">'+entries('med')+'</div>'+P('heal-now','Лечить · H',!canHeal())+'</section><section><b>Реаниматоры '+(r.revive||0)+'/1</b><div class="grid">'+entries('revive')+'</div><small>Срабатывает автоматически при смертельном уроне.</small></section></div><small>Запас не занимает слоты рюкзака. Излишки лекарств можно переложить из рюкзака, когда освободится место.</small></div>'
+}
+function refreshHealingHUD(){
+ if(view!=='raid'||!r)return
+ const btn=$('.hud [data-a="heal-now"]')
+ if(btn){
+  const label=healingLabel()
+  if(btn.textContent!==label)btn.textContent=label
+  if(btn.disabled===canHeal())btn.disabled=!canHeal()
+ }
+ if(menu==='Контейнер'){
+  const reserve=$('.loot-healing'),label='✚ '+(r.med||0)+'/3 · ◉ '+(r.revive||0)+'/1'
+  if(reserve&&reserve.textContent!==label)reserve.textContent=label
+ }
 }
 function containerSelection(items){
  return (s.selected||[]).filter(i=>items[i]>0)
@@ -155,8 +199,8 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
- if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('heal-now',healingLabel(),'heal-hud',!canHeal())}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
+ if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
 function audioSettings(){
@@ -180,7 +224,7 @@ function panel(){
  case 'Высадка':return `<h3>Сектор ${p.zone+1}　 /　 ${maps[p.zone]}　 ·　 ${bossNames[p.zone%4]}</h3>`+grid(maps.map((m,j)=>B('zone:'+j,(j>p.high?'▣ ':'')+(j+1)+' · '+m,j===p.zone?'sel':'',j>p.high)))+`<p>Доставь сигнал для доступа к следующему сектору. До бури 16 минут. Больше времени на поверхности — больше патрулей.</p>`+row(openBtn('Склад','Комплект'),openBtn('Таланты'),'<b>'+(D[g.gun]?.name||'Кулаки')+'</b> · '+cap(g)+' сл. / '+kg(g)+' кг · Сейф '+(rank(g.safe)+1))+grid([B('go:0','Налегке<small>Кулаки · 4 слота · 5 кг</small>'),B('go:1','Бесплатный<small>Пистолет · аптечка · без сейфа</small>'),P('go:2','Своя экипировка ›')])
  case 'Резонанс':return '<h2>Выбери усиление до конца рейда</h2>'+grid(r.options.map(j=>{let link=combos.find(([x,y])=>j===x&&perk(y)||j===y&&perk(x));return B('mod:'+j,'<span><b>'+effects[j][0]+'</b><p>'+effects[j][1]+'</p>'+(link?'<em>◆ '+link[2]+' · '+link[3]+'</em>':'')+'</span>')}))+B('reroll','Другие варианты · '+r.retry,'',!r.retry)
  case 'Контейнер':return containerPanel()
- case 'Груз':return row(...parts.map((n,j)=>n+' '+r.hp[j]+'/'+maxhp[j]),'<em>Броня '+r.armor+'</em>')+`<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг · Сейф ${r.secure?.length||0}/${safe()}</h3>`+grid(ids(r.bag).map(j=>B('loot:'+j,item(j,'×'+r.bag[j]+' · '+sell(j)+' STR '+(r.secure?.includes(j)?'◆':'')),i===j?'sel':'')))+(d?detailCard(i)+row(B('secure','Сейф ◆','',!safe()||d.q===4),B('drop','Выбросить стопку')):'')+'<h3>Резонанс</h3>'+r.mods.map(j=>effects[j].join(' · ')).join('<br>')+'<p>'+combos.filter((a,j)=>combo(j)).map(a=>a.slice(2).join(' — ')).join('<br>')+'</p>'+P('close','Продолжить')
+ case 'Груз':return row(...parts.map((n,j)=>n+' '+r.hp[j]+'/'+maxhp[j]),'<em>Броня '+r.armor+'</em>')+healingPanel()+`<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг · Сейф ${r.secure?.length||0}/${safe()}</h3>`+grid(ids(r.bag).map(j=>B('loot:'+j,item(j,'×'+r.bag[j]+' · '+sell(j)+' STR '+(r.secure?.includes(j)?'◆':'')),i===j?'sel':'')))+(d?detailCard(i)+row(B('secure','Сейф ◆','',!safe()||d.q===4),B('drop','Выбросить стопку')+(healingField(i)?B('refill-med:'+i,'В запас лечения'+(r.secure?.includes(i)?' (вне сейфа)':''),'',!healingSpace(i)):'') ):'')+'<h3>Резонанс</h3>'+r.mods.map(j=>effects[j].join(' · ')).join('<br>')+'<p>'+combos.filter((a,j)=>combo(j)).map(a=>a.slice(2).join(' — ')).join('<br>')+'</p>'+P('close','Продолжить')
  case 'Таланты':return row('<div class="tile"><span>Очки изучения: <b>'+p.points+'</b><small>За каждый уровень +1 очко. До следующего: '+Math.max(0,p.level*100-p.xp)+' опыта.</small></span></div>','<div class="tile"><span>Энергия: <b>'+used()+' / '+power()+'</b><small>Свободно '+Math.max(0,power()-used())+' для включения изученных талантов.</small></span></div>')+'<p>Изучение расходует очко навсегда в текущем цикле. Включение и выключение бесплатны, но включённый талант занимает энергию. Каждые 5 уровней +1 к энергии.</p>'+['Движение','Оружие','Живучесть','Скрытность','Инженерия','Разведка'].map((n,k)=>'<em>'+n+'</em>'+grid(range(4).map(j=>{let a=k*4+j,known=p.known.includes(a),active=hot(a),need=charge(a),state=active?'Включён · Выключить':known?(used()+need<=power()?'Изучен · Включить':'Изучен · Не хватает энергии'):(p.points>0?'Не изучен · Изучить за 1 очко':'Не изучен · Нужно 1 очко');return B('skill:'+a,'<span>'+skills[a]+'<small>'+state+' · '+need+' эн.</small></span>',active?'sel':'')}))).join('')
  case 'Архив':return '<h2>Хроника тишины　'+p.logs.filter(j=>j<246).length+' / 10</h2>'+maps.map((m,j)=>'<p><b>'+m+'</b>　'+(p.logs.includes(236+j)?stories[j]:'Нет записи')+'</p>').join('')+openBtn('Каталог','Справочник · '+activeItems.length+' предметов')
  case 'Контракты':return contractPanel()
@@ -199,7 +243,7 @@ function finish(){
 function inventory(){
  let m=menu==='Биржа',cat=menu==='Каталог',i=s.id,d=D[i],own=p.stock[i],a=gun(i,p.gear),g=p.gear
  let html=row(...['Склад','Биржа','Каталог','Верстак'].map(n=>openBtn(n)),openBtn('Высадка','В рейд'))
- if(!m&&!cat)html+='<h3>На пилоте · нажми, чтобы снять</h3>'+grid(Object.keys(slots).map(k=>B('off:'+k,g[k]==null?'<small>'+slots[k]+'</small>':item(g[k],slots[k]),'',g[k]==null)))+'<em>Рюкзак '+cap(g)+' сл. / '+kg(g)+' кг　 Сейф '+(rank(g.safe)+1)+'　 Броня '+shield(g)+'</em><p>До трёх аптечек и один реаниматор со склада берутся автоматически. Модули действуют на оба оружия.</p>'
+ if(!m&&!cat)html+='<h3>На пилоте · выбери ячейку</h3>'+gearGrid()+'<em>Рюкзак '+cap(g)+' сл. / '+kg(g)+' кг　 Сейф '+(rank(g.safe)+1)+'　 Броня '+shield(g)+'</em><p>До трёх аптечек и один реаниматор со склада берутся автоматически. Модули действуют на оба оружия.</p>'
  if(m)html+='<h3>Обмен между пилотами</h3>'+(online?grid(net.lots.map(l=>B('lot:'+l.id,item(l.item,(l.mine?l.state==='sold'?'Забрать STR':'Снять лот':'Купить')+' · '+l.price))))+'<small>Цена лота — 80% от магазинной. Легендарные предметы привязаны к владельцу.</small>':'Доступен только на сервере.')+'<h3>Снабженец　 /　 цены дня</h3>'
  let bounds=[0,45,65,95,120,142,218,250],group=s.group||0
  html+='<h3>'+(m?'Товары':cat?'Все предметы':'Хранилище · '+storageUsed()+'/'+storageCap()+' ячеек')+'</h3>'+row(...['Все','Оружие','Патроны','Модули','Защита','Медицина и гранаты','Сырьё','Схемы и ключи'].map((l,j)=>B('group:'+j,l,j===group?'sel':'')))
@@ -213,6 +257,7 @@ function click(cmd){
  if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
  if(busy)return tell('Синхронизация…')
  if(a==='inspect')return menu==='Контейнер'&&chooseContainer(b,+v)
+ const gearScroll=s.gearSlot?$('.gear-candidates')?.scrollTop||0:0,openedGear=s.gearSlot
  const boxScroll=menu==='Контейнер'?$('.loot-box-list')?.scrollTop||0:0,bagScroll=menu==='Контейнер'?$('.loot-bag-list')?.scrollTop||0:0
  finish()
  switch(a){
@@ -240,19 +285,33 @@ function click(cmd){
  }break
  case 'transfer':if(menu==='Контейнер'){const error=transferBox(s.id,+v,b!=='put',b==='quick');if(error){s.notice=error;tell(error)}else if(menu==='Контейнер'){s.notice='';if(!(s.side==='box'?r.boxes[s.box].items[s.id]:r.bag[s.id]))delete s.id}}break
  case 'salvage':if(view!=='raid'&&p.stock[i]&&salvage(i)){const out=salvage(i);if(!storageAllows([[i,-1],...ids(out).map(j=>[j,out[j]])])){storageWarning();break}inc(p.stock,i,-1);ids(out).forEach(j=>receive(j,out[j]));tell('Разобрано: '+D[i].name)}break
+ case 'heal-now':if(view==='raid'&&r&&(!menu||menu==='Груз')){
+  if(startHealing()){menu='';s={};tell('Лечение начато')}
+  else tell(r.heal?'Лечение уже идёт':r.med?'Здоровье полное':'Нет аптечек в запасе')
+ }break
+ case 'refill-med':if(view==='raid'&&menu==='Груз'&&r&&healingField(j)){
+  const n=refillMedicine(j);tell(n?'В запас лечения: '+n:'Нет свободного места в запасе')
+  if(!r.bag[j])delete s.id
+ }break
  case 'loot':s.id=j;break
  case 'secure':if(r.secureLimit)delete r.secureLimit[i];r.secure??=[];if(r.secure.includes(i))r.secure=r.secure.filter(x=>x!==i);else if(r.secure.length<safe())r.secure.push(i);else tell('Сейф полон');break
  case 'drop':if(r.secureLimit)delete r.secureLimit[i];delete r.bag[i];r.secure=r.secure?.filter(x=>x!==i);s={};break
  case 'claim':if(menu==='Контракты'&&claimContract(j,+v))tell('Награда получена');break
  case 'make':if(menu==='Верстак'&&!craftFits(j)){storageWarning();break}if(menu==='Верстак'&&ready(j)){inc(p.stock,142,-1);inc(p.stock,157,-2);p.jobs.push({i:recipes[j],at:Math.max(Date.now(),p.jobs.at(-1)?.at||0)+20000})}break
  case 'upgrade':if(p.tokens>=2){p.tokens-=2;p.work++}break
- case 'off':if(p.gear[b]!=null){if(!storageAllows([[p.gear[b],1]])){storageWarning();break}receive(p.gear[b]);delete p.gear[b]}break
- case 'item':if(D[j])s.id=j;break
+ case 'gear-slot':if(menu==='Склад'&&Object.hasOwn(slots,b)){
+  if(s.gearSlot===b)delete s.gearSlot;else s.gearSlot=b
+  delete s.id;delete s.inspectorHidden
+ }break
+ case 'gear-dismiss':delete s.gearSlot;delete s.id;delete s.inspectorHidden;break
+ case 'gear-candidate':if(menu==='Склад'&&s.gearSlot===b&&validGear(b,+v)&&p.stock[+v]){s.id=+v;delete s.inspectorHidden}break
+ case 'off':if(Object.hasOwn(slots,b)&&p.gear[b]!=null){if(!storageAllows([[p.gear[b],1]])){storageWarning();break}receive(p.gear[b]);delete p.gear[b]}break
+ case 'item':if(D[j]){delete s.gearSlot;delete s.inspectorHidden;s.id=j}break
  case 'recipe':if(recipes[j]!=null){s.recipe=j;s.id=recipes[j]}break
- case 'dismiss-inspector':delete s.id;delete s.recipe;break
+ case 'dismiss-inspector':if(s.gearSlot&&D[s.id])s.inspectorHidden=true;else {delete s.id;delete s.recipe}break
  case 'storage-up':if(menu==='Склад'&&storageLevel()<5&&p.tokens>=2){p.tokens-=2;p.storage=storageLevel()+1}break
- case 'group':s.group=j;delete s.id;break
- case 'equip':if(p.stock[i]&&(b===d.slot||b==='alt'&&i<45)){const changes=[[i,-1]];if(p.gear[b]!=null)changes.push([p.gear[b],1]);if(!storageAllows(changes)){storageWarning();break}if(p.gear[b]!=null)receive(p.gear[b]);inc(p.stock,i,-1);p.gear[b]=i}break
+ case 'group':s.group=j;delete s.id;delete s.gearSlot;delete s.inspectorHidden;break
+ case 'equip':if(p.stock[i]&&validGear(b,i)){if(!fitsGear(b,i)){storageWarning();break}if(p.gear[b]!==i){if(p.gear[b]!=null)receive(p.gear[b]);inc(p.stock,i,-1);p.gear[b]=i}if(s.gearSlot){delete s.gearSlot;delete s.id;delete s.inspectorHidden}}break
  case 'repair':if(p.cash>=300){p.cash-=300;p.wear[i]=0}break
  case 'buy':if(d?.trade&&p.cash>=price(i)){if(!storageAllows([[i,1]])){storageWarning();break}p.cash-=price(i);receive(i)}break
  case 'sell':if(p.stock[i]&&d.trade){p.cash+=sell(i);inc(p.stock,i,-1)}break
@@ -261,6 +320,6 @@ function click(cmd){
  case 'lot':{const lot=net.lots.find(x=>x.id===b);if(lot&&!lot.mine&&!storageAllows([[lot.item,1]])){storageWarning();break}return trade({id:b})}
  }
  applyAudio(true)
- drawUI();if(menu==='Контейнер'){if($('.loot-box-list'))$('.loot-box-list').scrollTop=boxScroll;if($('.loot-bag-list'))$('.loot-bag-list').scrollTop=bagScroll}if($('.content'))$('.content').scrollTop=pos;if($('.inspector'))$('.inspector').scrollTop=['item','recipe','open','group'].includes(a)?0:detailPos;save()
+ drawUI();if(s.gearSlot===openedGear&&s.gearSlot&&$('.gear-candidates'))$('.gear-candidates').scrollTop=gearScroll;if(menu==='Контейнер'){if($('.loot-box-list'))$('.loot-box-list').scrollTop=boxScroll;if($('.loot-bag-list'))$('.loot-bag-list').scrollTop=bagScroll}if($('.content'))$('.content').scrollTop=pos;if($('.inspector'))$('.inspector').scrollTop=['item','recipe','open','group','gear-candidate'].includes(a)?0:detailPos;save()
 }
 

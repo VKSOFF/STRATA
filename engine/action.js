@@ -2,7 +2,7 @@
 let keys={},stick={},mouse={},fire=false,hero={x:490,y:365},scene=[],fx=[],result='',big=false
 let W=3050,H=2150
 const home={x:270,y:1100},secret={x:2790,y:430},signal={x:2350,y:1480},names=['Гончая','Зонд','Старатель','Паук',...bossNames]
-const expandedWorld=()=>r?.world===2
+const expandedWorld=()=>r?.world===2||r?.world===3
 function setRaidWorld(){
  W=expandedWorld()?4800:3050;H=expandedWorld()?4800:2150
  Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
@@ -24,13 +24,14 @@ function seeded(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/
 function buildLandscape(){
  // Do not store scenery in the save: positions are fixed by sector + the raid's world version.
  const rand=seeded(826+r.z*51)
- const sites=[[872,1335,238,166],[1770,2860,292,204],[3060,1980,276,184],[4070,3370,326,222],[3460,960,250,176]]
+ const sites=[r.world===3?[815,1115,238,166]:[872,1335,238,166],[1770,2860,292,204],[3060,1980,276,184],[4070,3370,326,222],[3460,960,250,176]]
  buildings=sites.map(([x,y,w,h],i)=>({x:x+(i?Math.floor((rand()-.5)*140):0),y:y+(i?Math.floor((rand()-.5)*220):0),w,h,variant:(r.z+i)%4}))
  // Low slopes don't block movement; cliff-face boulders are normal solid scenery.
  relief=Array.from({length:15},(_,i)=>{
  const right=i%2,x=(right?2940:480)+rand()*(right?1500:1430),y=410+rand()*3950
  return {x,y,rx:160+rand()*210,ry:115+rand()*120,phase:rand()*8,kind:(r.z+i)%6}
  })
+ if(r.world===3)relief.push({x:580,y:1390,rx:190,ry:115,phase:1.9,kind:r.z%6})
 }
 function terrain(){
  setRaidWorld();scene=[];buildings=[];relief=[]
@@ -98,6 +99,20 @@ function storeHealing(i,n){
  const field=healingField(i);r[field]=(r[field]||0)+n;inc(r.healingItems??={},i,n)
 }
 function healingIds(field){return ids(r.healingItems||{}).filter(i=>healingField(i)===field)}
+function refillMedicine(i){
+ if(!r||!healingField(i)||!r.bag[i])return 0
+ const n=Math.min(r.bag[i],healingSpace(i))
+ if(!n)return 0
+ inc(r.bag,i,-n);storeHealing(i,n)
+ if(r.secureLimit?.[i]!=null)r.secureLimit[i]=Math.min(r.secureLimit[i],r.bag[i]||0)
+ if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}
+ return n
+}
+function startHealing(){
+ if(!r||r.dead||r.heal||!r.med||health()>=amt(maxhp))return false
+ consumeHealing('med');r.heal=1.6;return true
+}
+
 function consumeHealing(field){
  const items=healingIds(field)
  if(items.length&&r[field]<=items.reduce((sum,i)=>sum+r.healingItems[i],0))inc(r.healingItems,items[0],-1)
@@ -169,7 +184,7 @@ function takeFromBox(chosen){
 function launch(mode){
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,world:2,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world:3,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
  if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
@@ -193,9 +208,9 @@ function launch(mode){
  }
  spawn(3580,3430,4+r.z%4)
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
- terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Доберитесь до жёлтого сигнала или вернитесь с грузом')
+ terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&!exitPoint())&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i])receive(i,win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity))
@@ -307,7 +322,7 @@ function act(k){
  if(k==='KeyQ'){let g=r.g;[g.gun,g.alt]=[g.alt,g.gun];r.wait=0;r.cd=.25}
  if(k==='KeyF')r.lights=!r.lights
  if(k==='KeyM')big=!big
- if(k==='KeyH'&&r.med&&!r.heal&&health()<amt(maxhp)){consumeHealing('med');r.heal=1.6}
+ if(k==='KeyH'&&startHealing())save()
  if(k==='KeyG'&&r.bombs){
  r.bombs--;let a=aim(),t=target(),v=t&&(!mouse.on||Math.cos(a-angle(r,t))>.85)?t:{x:r.x+200*Math.cos(a),y:r.y+200*Math.sin(a)}
  let u=r.g.bomb-132

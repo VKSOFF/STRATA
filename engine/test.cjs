@@ -101,7 +101,7 @@ console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute,
  keys={};before=starts;frames(30);assert.equal(starts,before)
  p.fx=false;keys.KeyA=true;frames(28);assert.equal(starts,before,'muted pilot step')
  p.fx=true;keys={};r.x=460;r.y=1080;
- spawn(r.x+250,r.y,0);r.foes[0].t=4;r.foes[0].cd=100;
+ spawn(r.x+200,r.y,0);r.foes[0].t=4;r.foes[0].cd=100;
  const ranged=[];
  audio.createStereoPanner=()=>({...audioNode(),pan:{set value(x){ranged.push(x)}}})
  frames(28);assert.ok(starts>before,'enemy footfall when approaching');assert.ok(ranged.some(x=>x>0),'right-side attenuation panner')
@@ -114,6 +114,33 @@ console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute,
  assert.equal(footFX('sprint',false),false)
  flush();assert.equal(footVoices,0)
  console.log('PASS pilot and enemy footfall movement triggers, stationary and mute checks, directional audio, voice cap')
+}
+// Material routing and envelope: earth has a soft heel then longer granular scuff,
+ // not a narrow metallic resonant hit. Keep this synthesis independent of device rate.
+{
+ const oldZ=r.z,oldWorld=r.world,oldBuildings=buildings
+ r.z=0;r.world=2;buildings=[{x:800,y:800,w:180,h:160}]
+ assert.equal(footSurface({x:460,y:1080},'walk'),'soil')
+ assert.equal(footSurface({x:800,y:800},'walk'),'wood')
+ assert.equal(footSurface({x:riverX(bridgeY()),y:bridgeY()},'walk'),'wood')
+ assert.equal(footSurface({x:riverX(900),y:900},'walk'),'water')
+ r.z=6;assert.equal(footSurface({x:460,y:1080},'walk'),'metal')
+ r.z=oldZ;r.world=oldWorld;buildings=oldBuildings
+ function bridgeY(){return bridges[0]}
+ const rate=24000,soil=footSample('soil',rate,seeded(123456)),metal=footSample('metal',rate,seeded(123456)),water=footSample('water',rate,seeded(123456))
+ const rms=(a,l,h)=>Math.sqrt(a.slice(rate*l|0,rate*h|0).reduce((sum,v)=>sum+v*v,0)/((rate*h|0)-(rate*l|0)))
+ for(const sample of [soil,metal,water]){assert.ok(sample.every(x=>Number.isFinite(x)&&Math.abs(x)<=1));assert.ok(rms(sample,.225,.245)<.005)}
+ assert.ok(rms(soil,.015,.065)>.05)
+ assert.ok(rms(soil,.095,.165)>rms(metal,.095,.165)*3)
+ assert.ok(rms(water,.095,.165)>rms(soil,.095,.165))
+ function tonal(a,hz){
+  let x=0,y=0,e=0
+  for(let i=0;i<a.length;i++){const w=.5-.5*Math.cos(i/(a.length-1)*Math.PI*2),v=a[i]*w,t=i/rate*hz*2*Math.PI;x+=v*Math.cos(t);y+=v*Math.sin(t);e+=v*v}
+  return (x*x+y*y)/(e*a.length)
+ }
+ assert.ok(tonal(metal,510)>tonal(soil,510)*5)
+ assert.notDeepEqual(footSample('soil',rate,seeded(1)),footSample('soil',rate,seeded(2)))
+ console.log('PASS natural soil heel and grass scuff, distinct wood/metal/water surfaces, finite decaying non-tonal waveform')
 }
 // Verify actual slider events, saved value, and independent audio buses.
 {
@@ -176,7 +203,7 @@ for(let z=0;z<10;z++){
 }
 // Bigger world, walk-in interiors, finite loot and unchanged old saves.
 p=fresh();p.zone=0;launch(1);
-assert.equal(r.world,2);assert.equal(W,4800);assert.equal(H,4800);
+assert.equal(r.world,3);assert.equal(W,4800);assert.equal(H,4800);
 assert.equal(mapMeters(W),1000);assert.ok(groundTilt()<1);
 assert.equal(buildings.length,5);assert.equal(r.boxes.length,27);
 assert.ok(r.boxes.length<30);assert.ok(relief.length>=12);
@@ -188,6 +215,32 @@ assert.equal(wallBetween(hut.x,hinge+36,hut.x,hinge-36),false);
 assert.equal(wallBetween(hut.x+65,hinge+36,hut.x+65,hinge-36),true);
 assert.equal(riverDepth(riverX(bridges[0]),bridges[0],0),0);
 assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
+// Paint the actual game entry frame without loot diamonds, including an exhausted pre-0.9.4 crate.
+{
+ const oldCanvas=cv,oldContext=c,oldBoxes=r.boxes,oldFoes=r.foes,oldX=r.x,oldY=r.y,oldActor=actor,oldAtlas=atlas;
+ const oldWidth=global.innerWidth,oldHeight=global.innerHeight,oldMediaFloor=media.floor,oldMediaSteel=media.steel;
+ const painted=[],imgs=[],fills=[];
+ cv={width:0,height:0,style:{}}
+ c=new Proxy({createRadialGradient:()=>({addColorStop(){}}),strokeText(str){painted.push(str)},drawImage(img){imgs.push(img)},fill(){fills.push(this.fillStyle)}},{
+ get(obj,key){return obj[key]??((...args)=>{assert.ok(args.filter(v=>typeof v==='number').every(Number.isFinite),String(key))})}
+ });
+ media.floor=media.steel={width:100,height:100};atlas=range(16).map(i=>({width:100,height:100,i}));actor=[...actor,...range(8).map(()=>({width:100,height:100}))]
+ r.foes=[];r.x=380;r.y=1100;r.boxes=[{x:526,y:1100,k:4,i:157,taken:true},{x:654,y:1008,k:6,i:120,items:{120:1},native:{120:1}}]
+ global.innerWidth=1920;global.innerHeight=1080;paint(1)
+ assert.ok(painted.includes('СКЛАД'));assert.ok(painted.includes('Новый сектор · 1 × 1 км'))
+ assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
+ painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
+ // Round-trip a depleted container and a partial container; opening either must never call loot generation.
+ const saved=JSON.parse(JSON.stringify(r));r=saved;terrain()
+ r.x=526;r.y=1100;menu='';interact();assert.equal(menu,'Контейнер');assert.deepEqual(r.boxes[0].items,{});click('close')
+ r.x=654;r.y=1008;menu='';interact();assert.equal(menu,'Контейнер');assert.deepEqual(r.boxes[1].items,{120:1});click('close')
+ assert.deepEqual(r.boxes.map(a=>[a.x,a.y]),[[526,1100],[654,1008]])
+ r.boxes=oldBoxes;r.foes=oldFoes;r.x=oldX;r.y=oldY;terrain()
+ cv=oldCanvas;c=oldContext;actor=oldActor;atlas=oldAtlas;media.floor=oldMediaFloor;media.steel=oldMediaSteel;global.innerWidth=oldWidth;global.innerHeight=oldHeight
+}
+const savedExpanded=JSON.parse(JSON.stringify(r));savedExpanded.world=2;
+const oldExpanded=JSON.stringify(savedExpanded);r=savedExpanded;terrain()
+assert.equal(JSON.stringify(r),oldExpanded);assert.equal(buildings[0].x,872)
 const legacy=JSON.parse(JSON.stringify(r));delete legacy.world;
 legacy.x=570;legacy.y=1100;legacy.boxes=[{x:526,y:1100,k:4,i:157,items:{157:2},native:{157:1}},{x:2350,y:1480,k:15,i:236,taken:false}];
 const beforeLegacy=JSON.stringify(legacy);r=legacy;terrain();
@@ -203,20 +256,20 @@ delete r.world;terrain();assert.equal(W,3050);assert.equal(H,2150);
 const ry=1100,rx=1520+155*Math.sin(ry*.005);
 assert.equal(riverDepth(rx,ry,0),2);assert.equal(riverDepth(rx+55,ry,0),1);
 assert.equal(riverDepth(rx+84,ry,5),1);assert.equal(riverDepth(rx+86,ry,0),0);
-assert.equal(riverDepth(rx,ry,6),0);assert.equal(boxEmergence(2),.06);assert.equal(boxEmergence(1),.15);
+assert.equal(riverDepth(rx,ry,6),0);assert.equal(boxEmergence(2),.15);assert.equal(boxEmergence(1),.25);
 let draws=[],rots=[],trans=[];
 c={save(){},restore(){},translate(...a){trans.push(a)},scale(){},rotate(a){rots.push(a)},fillRect(){},beginPath(){},ellipse(){},fill(){},drawImage(...a){draws.push(a)}};
 const boxImg={width:100,height:100},pos={x:rx,y:ry};waterContainer(boxImg,pos.x,pos.y,45,0,1);
-assert.equal(draws[0][4],15);assert.equal(rots[0],0);
+assert.equal(draws[0][4],25);assert.equal(rots[0],0);
 draws=[];rots=[];trans=[];waterContainer(boxImg,pos.x,pos.y,45,0,2);waterContainer(boxImg,pos.x,pos.y,45,Math.PI/2.9,2);
-assert.equal(draws[0][4],6);assert.ok(Math.abs(rots[0]+rots[1])<1e-8);assert.ok(Math.abs(rots[0]-rots[1])>1e-4);
+assert.equal(draws[0][4],15);assert.ok(Math.abs(rots[0]+rots[1])<1e-8);assert.ok(Math.abs(rots[0]-rots[1])>1e-4);
 assert.ok(Math.abs(trans[0][1]-trans[1][1])>1e-4);
 view='raid';r.z=0;let swimmer={x:rx,y:ry,face:1,moving:true,g:{gun:2}};draws=[];player(swimmer,0);
 assert.equal(draws.length,1);assert.equal(draws[0][4],Math.round(actor[0].height*.46));
 swimmer.x=rx+70;draws=[];player(swimmer,.1);assert.equal(draws[0][4],Math.round(actor[0].height*.60));
 swimmer.x=rx+400;swimmer.low=true;draws=[];player(swimmer,0);player(swimmer,.125);assert.equal(draws.length,4);assert.notEqual(draws[0][0],draws[2][0]);assert.equal(draws[1][0],actor[4]);assert.equal(draws[3][0],actor[4]);
 r.x=rx;r.y=ry;r.boxes=[{...pos,k:4,i:157,taken:false}];assert.equal(nearby(),r.boxes[0]);assert.equal(r.boxes[0].x,rx);assert.equal(r.boxes[0].y,ry);
-console.log('PASS animated crouch steps, clipped swimming silhouette, shallow 15% stationary / deep 6% rocking box and unchanged accessibility');
+console.log('PASS animated crouch steps, clipped swimming silhouette, shallow 25% stationary / deep 15% rocking box and unchanged accessibility');
 
 audio=undefined;cv=mock;
 // Exact screenshot case: 3/4 slots, 4/5 kg; 3 kg costume is refused for weight only.
@@ -267,6 +320,24 @@ assert.deepEqual(r.boxes[0].items,{121:1,146:1});assert.equal(r.loot,3);
 assert.equal(menu,'Контейнер');assert.match(s.notice,/Осталось: 2/)
 click('close');assert.equal(menu,'Резонанс');click('mod:'+r.options[0]);
 console.log('PASS visible empty slots and quick controls, selection/double-click/take all, medicine overflow, live enemies and deferred resonance')
+
+// Medical pockets are visible separately, old saves still show generic charges.
+p=fresh();r=null;menu='';launch(1);r.foes=[];r.med=1;r.revive=0;r.bag={121:3,123:2};r.secure=[121];r.secureLimit={121:2}
+assert.ok(healingLabel().includes('Лечение 1/3'))
+click('open:Груз');assert.ok(panel().includes('Стартовый / прежний запас лечения'))
+click('loot:121');assert.ok(panel().includes('data-a="refill-med:121"'))
+click('refill-med:121');assert.equal(r.med,3);assert.equal(r.bag[121],1);assert.equal(r.secureLimit[121],1)
+assert.ok(panel().includes(D[121].name));assert.ok(panel().includes('Аптечки 3/3'));
+click('loot:123');click('refill-med:123');assert.equal(r.revive,1);assert.equal(r.bag[123],1)
+const persistedHealing=JSON.parse(JSON.stringify(r.healingItems));assert.deepEqual(persistedHealing,{121:2,123:1})
+click('heal-now');assert.equal(r.med,3);assert.equal(menu,'Груз')
+r.hp[1]-=25;click('heal-now');assert.equal(menu,'');assert.equal(r.med,2);assert.equal(r.heal,1.6)
+click('heal-now');act('KeyH');assert.equal(r.med,2);assert.deepEqual(r.healingItems,persistedHealing)
+r.heal=0;r.hp[1]-=10;act('KeyH');assert.equal(r.med,1);assert.equal(r.healingItems[121],1)
+r.hp[0]=0;r.hit=0;r.roll=0;r.jump=0;r.armor=0;damage(10);assert.equal(r.revive,0);assert.equal(r.healingItems[123],undefined)
+const stock121=p.stock[121]||0,stock123=p.stock[123]||0;end(true,'test');assert.equal(p.stock[121],stock121+2);assert.equal(p.stock[123],stock123+1)
+console.log('PASS visible separate healing pockets, HUD action, legacy charges, safe refill, exact item persistence and auto revive')
+
 
 // Repeatable contracts: real cooldowns, no double claim, no calendar reset or banking.
 let ct=Date.UTC(2026,11,29,23,59,50),realNow=Date.now;Date.now=()=>ct;
@@ -324,6 +395,22 @@ assert.ok(comparison(110).includes('Грузоподъёмность'));assert.o
 p=fresh();p.stock=Object.fromEntries(range(40).map(i=>[i,1]));p.cash=1e6;p.tokens=2;click('open:Биржа');click('item:142');const initialCash=p.cash;click('buy');assert.equal(p.cash,initialCash);assert.equal(p.stock[142],undefined);
 receive(142,1);assert.equal(storageUsed(),41);assert.equal(p.stock[142],1);assert.ok(!storageAllows([[157,1]]));assert.ok(storageAllows([[0,1]]));assert.ok(storageAllows([[0,-1],[157,1]]));click('open:Склад');assert.ok(inventory().includes('41/40'));assert.ok(inventory().includes('переполнен'));click('storage-up');assert.equal(storageCap(),60);assert.equal(storageUsed(),41);
 click('open:Биржа');click('item:157');click('buy');assert.equal(p.stock[157],1);assert.ok(p.cash<initialCash);
-document.querySelector=originalSelector;console.log('PASS stable list scroll, selected inspector, actual equipment comparison, recipe preview, and safe storage overflow');
+document.querySelector=originalSelector;// Equip by explicit selected slot, never remove on opening or candidate choice.
+p=fresh();r=null;view='ship';click('open:Склад');p.gear.gun=2;p.gear.alt=3;p.stock[5]=2;p.stock[6]=1
+const oldOutfit=JSON.stringify(p.gear),oldWarehouse=JSON.stringify(p.stock)
+click('gear-slot:alt');assert.equal(JSON.stringify(p.gear),oldOutfit);assert.equal(JSON.stringify(p.stock),oldWarehouse)
+assert.ok(gearGrid().includes('gear-candidate:alt:5'));assert.ok(!gearGrid().includes('gear-candidate:alt:157'))
+click('gear-candidate:alt:5');assert.equal(JSON.stringify(p.gear),oldOutfit);assert.ok(inspector().includes('Сравнение · Запасное'))
+click('dismiss-inspector');assert.equal(s.id,5);assert.ok(gearGrid().includes('Заменить'));click('equip:alt');assert.equal(p.gear.gun,2);assert.equal(p.gear.alt,5);assert.equal(p.stock[5],1);assert.equal(p.stock[3],1)
+click('gear-slot:alt');click('gear-candidate:alt:5');const sameGearStock=JSON.stringify(p.stock);click('equip:alt');assert.equal(JSON.stringify(p.stock),sameGearStock);assert.equal(p.gear.alt,5);
+delete p.gear.m0;click('gear-slot:m0');assert.ok(gearGrid().includes('aria-expanded="true"'))
+click('gear-candidate:m0:5');assert.equal(s.id,undefined)
+for(const slot of Object.keys(slots)){click('gear-slot:'+slot);assert.ok(Object.hasOwn(slots,slot));if(s.gearSlot===slot)assert.equal(gearGrid().split('gear-candidate:'+slot+':').slice(1).every(v=>validGear(slot,parseInt(v,10))),true)}
+p.stock=Object.fromEntries(activeItems.map(d=>d.id).filter(i=>i!==2&&i!==5).slice(0,39).map(i=>[i,1]));p.stock[5]=2;p.gear.gun=2;p.storage=1
+click('open:Склад');click('gear-slot:gun');click('gear-candidate:gun:5');assert.equal(fitsGear('gun',5),false);click('equip:gun');assert.equal(p.gear.gun,2);assert.equal(p.stock[5],2)
+p.stock[5]=1;assert.equal(fitsGear('gun',5),true);click('equip:gun');assert.equal(p.gear.gun,5);assert.equal(p.stock[2],1);assert.equal(p.stock[5],undefined);assert.equal(storageUsed(),40)
+click('gear-slot:gun');assert.equal(p.gear.gun,5);click('off:gun');assert.equal(p.gear.gun,5)
+console.log('PASS inline equipment picker, compatible candidates, secondary comparison, explicit atomic swap and full storage')
+console.log('PASS stable list scroll, selected inspector, actual equipment comparison, recipe preview, and safe storage overflow');
 clearTimeout(timer)
 })();`)
