@@ -13,7 +13,9 @@ function toggleScreenControls(){
  screenControlsChoice=!screenControlsEnabled()
  try{window.localStorage?.setItem(screenControlsKey,screenControlsChoice?'1':'0')}catch{}
 }
-const joystick=()=>'<div class="pad" aria-label="Джойстик движения">✥</div>'
+const joystick=()=>view==='raid'&&defaultScreenControls()?
+ '<div class="pad" data-floating="1" aria-label="Область движения"><div class="floating-stick"><i class="floating-thumb">✥</i></div></div>':
+ '<div class="pad" aria-label="Джойстик движения">✥</div>'
 const slots={gun:'Основное',alt:'Запасное',round:'Боезапас',bomb:'Гранаты',armor:'Костюм',bag:'Рюкзак',safe:'Сейф',...Object.fromEntries(mods.map((v,i)=>['m'+i,v]))}
 function salvage(i){
  const d=D[i];if(d.q===4)return null
@@ -285,7 +287,7 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;--station-y:${y}%">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="--station-x:${x/100};--station-y:${y/100}">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()&&!defaultScreenControls()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
 
  if(menu)html+=`<div class="shade${menu==='Резонанс'||menu==='Таланты'?' compact-shade':''}"><section class="panel${menu==='Резонанс'?' resonance-window':menu==='Таланты'?' talents-window':''}${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  const ui=$('#ui');ui.className='view-'+view+(quickMenu&&!menu?' quick-open':'');ui.innerHTML=html
@@ -303,7 +305,7 @@ function panel(){
  <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Ориентируйся по карте. Найди ближайшие контейнеры, нажми E, чтобы открыть. Выбери одно из трёх усилений.</p>
  <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
- <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
+ <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне коснись свободной области слева внизу: джойстик появится под пальцем. Для стрельбы удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
  case 'Полный экран':return fullscreenHelpPanel()
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(screenControlsEnabled()?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
 
@@ -363,7 +365,14 @@ function fullscreenHelpPanel(){
  P('full-back','Понятно')+'</section>'
 }
 async function toggleFullscreen(){
- if(isStandalone()){tell('STRATA уже открыта отдельным веб-приложением');return}
+ if(isStandalone()){
+  const screen=window.screen,visible=window.visualViewport,height=visible?.height||window.innerHeight,width=visible?.width||window.innerWidth
+  if(appleMobile()&&width>height&&screen&&Math.min(screen.width,screen.height)-height>=40){
+   // iOS standalone apps launched sideways can report a shortened drawable viewport.
+   tell('Поверни iPhone вертикально и обратно, не закрывая STRATA.');return
+  }
+  tell('STRATA уже открыта отдельным веб-приложением');return
+ }
  try{
   const element=document.fullscreenElement||document.webkitFullscreenElement
   const exit=document.exitFullscreen||document.webkitExitFullscreen

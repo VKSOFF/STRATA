@@ -50,14 +50,17 @@
    JS updates the displayed viewport size at scale 1 only; pinch zoom remains accessible in menus. */
 :root{
  --viewport-width:100vw;--viewport-height:100vh;--viewport-top:0px;--viewport-left:0px;
+ --safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);
  --game-width:calc(var(--viewport-width) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
  --game-height:calc(var(--viewport-height) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
 }
 @supports(height:100dvh){:root{--viewport-height:100dvh;--viewport-width:100dvw}}
 html,body{height:100%;width:100%;overscroll-behavior:none}
-#root{position:fixed;inset:auto;left:calc(var(--viewport-left) + env(safe-area-inset-left,0px));top:calc(var(--viewport-top) + env(safe-area-inset-top,0px));width:var(--game-width);height:var(--game-height);overflow:hidden}
+#root{position:fixed;inset:auto;left:var(--viewport-left);top:var(--viewport-top);width:var(--viewport-width);height:var(--viewport-height);overflow:hidden}
 #root canvas,#root #ui,#root #wall,#root #toast{position:absolute}
-#root canvas,#root #ui,#root #wall{inset:0;width:100%;height:100%}
+#root canvas,#root #wall{inset:0;width:100%;height:100%}
+#root #ui{inset:auto;left:var(--safe-left);top:var(--safe-top);width:var(--game-width);height:var(--game-height)}
+#root #toast{bottom:calc(var(--safe-bottom) + var(--game-height)*.19)}
 #root #toast{max-width:90%;width:max-content}
 #root .panel{max-width:calc(100% - 10px);max-height:calc(100% - 10px)}
 #root .pad{width:min(21vh,24%);height:auto;aspect-ratio:1/1}
@@ -73,7 +76,7 @@ html,body{height:100%;width:100%;overscroll-behavior:none}
 
 /* Safari landscape uses the shell's safe playable box for all interactive controls. */
 .ship-stations{display:contents}
-.loc{top:var(--station-y)}
+.loc{left:clamp(57px,calc(var(--viewport-width)*var(--station-x) - var(--safe-left)),calc(100% - 57px));top:calc(var(--viewport-height)*var(--station-y) - var(--safe-top))}
 html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (orientation:landscape) and (max-height:520px), (orientation:landscape) and (pointer:coarse){
  #ui{font-size:clamp(12px,1.35vw,15px)}
@@ -81,11 +84,6 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #ui .corner,#ui .top{top:6px;max-width:calc(100% - 12px);gap:4px;padding:0}
  #ui .corner{right:6px}#ui .top{left:6px}
  #ui .corner button,#ui .top button{padding:5px 8px;min-width:44px;text-align:center}
- /* Keep the same composition as desktop. Only the controls are inside the safe area;
-    dim extensions around the scene give the notch and home indicator quiet backing. */
- body:has(#ui:is(.view-main,.view-ship))::before{content:'';position:fixed;left:var(--viewport-left);top:var(--viewport-top);width:var(--viewport-width);height:var(--viewport-height);background:var(--scene-edge) center/cover no-repeat;filter:blur(16px) brightness(.53);pointer-events:none}
- body:has(#ui.view-main){--scene-edge:url("./dawn.webp")}
- body:has(#ui.view-ship){--scene-edge:url("./cabin.webp")}
  #ui.view-main .title{left:4.7%;top:43%;width:clamp(210px,38%,288px);max-width:48%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:clamp(11px,1.52vw,14px);text-shadow:none}
  #ui.view-main .title button{min-width:0;padding:4px 7px;line-height:1.12;background:#14162de8;border:1px solid #625a87;text-shadow:none}
  #ui.view-main .title .primary{grid-column:1/-1;margin:0;color:#242039;background:#ffbc53;clip-path:none;box-shadow:none;border:1px solid #ffdc72;font-size:1.13em}
@@ -97,7 +95,7 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  }
  #ui.view-main .version{left:4.7%;bottom:6px;top:auto;right:auto;font-size:10px;letter-spacing:.04em}
  #ui.view-ship .top{max-width:49%;white-space:nowrap}#ui.view-ship .corner{max-width:49%}
- #ui.view-ship .loc{top:clamp(74px,var(--station-y),calc(100% - 35px));min-width:64px;min-height:44px;font-size:clamp(11px,1.5vw,14px);text-align:center;white-space:nowrap;padding:4px 8px;line-height:1.1}
+ #ui.view-ship .loc{top:clamp(74px,calc(var(--viewport-height)*var(--station-y) - var(--safe-top)),calc(100% - 35px));min-width:64px;min-height:44px;font-size:clamp(11px,1.5vw,14px);text-align:center;white-space:nowrap;padding:4px 8px;line-height:1.1}
  #ui.view-ship .loc:after{left:50%;transform:translateX(-50%)}
  #ui .foot{display:none}
  /* Raid: two rails leave viewport centre and map/pilot indicators unobscured. */
@@ -174,3 +172,10 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #root .resonance-window .content .grid em{display:block;margin-top:3px;font-size:11px;line-height:1.25}
  #root .resonance-window [data-a="reroll"]{font-size:12px}
 }
+
+/* A mobile raid movement zone reserves an unobtrusive lower-left region. The ring
+   follows the touch and appears only while the pointer is captured. */
+#ui.view-raid .pad[data-floating="1"]{left:6px;top:calc(var(--rail-top,48px) + 94px);bottom:6px;width:min(42%,calc(50% - 112px));height:auto;min-width:44px;aspect-ratio:auto;background:none;border:0;border-radius:0;display:block;touch-action:none;pointer-events:auto}
+.floating-stick{position:absolute;width:clamp(70px,calc(var(--game-height,100dvh)*.35),124px);aspect-ratio:1;border:2px solid #d5d9f299;background:#17163988;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;opacity:0}
+.pad[data-active="1"] .floating-stick{opacity:1}
+.floating-thumb{position:absolute;left:50%;top:50%;width:32%;aspect-ratio:1;display:grid;place-items:center;transform:translate(-50%,-50%);border:1px solid #e8e9f4b0;background:#283b55cf;border-radius:50%;color:#e6eeff;font:600 16px Arial;pointer-events:none}

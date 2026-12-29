@@ -286,16 +286,17 @@ function watchForUpdate(){
 }
 let resetPointerInput=()=>{}
 // Dynamic mobile viewport sizing. Keep accessible pinch zoom independent from game layout.
-function viewportMetrics(v,width,height){
+function viewportMetrics(v,width,height,standalone=false){
  if(v&&Number.isFinite(v.scale)&&Math.abs(v.scale-1)>.02)return null
  const w=Math.floor(v?.width||width),h=Math.floor(v?.height||height)
  if(!(w>0&&h>0))return null
- return {width:w,height:h,left:Math.round(v?.offsetLeft||0),top:Math.round(v?.offsetTop||0)}
+ return {width:w,height:h,left:standalone?0:Math.round(v?.offsetLeft||0),top:standalone?0:Math.round(v?.offsetTop||0)}
 }
 function sizeGameViewport(){
- const v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight),style=document.documentElement?.style
+ const standalone=isStandalone(),v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight,standalone),style=document.documentElement?.style
  if(!v||!style?.setProperty)return
  for(const [key,value] of Object.entries(v))style.setProperty('--viewport-'+key,value+'px')
+ resetPointerInput()
 }
 function watchGameViewport(){
  sizeGameViewport()
@@ -362,18 +363,43 @@ function inputs(){
   const command=e.target.closest('button')?.dataset.a
   if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
- let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null;
+ let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null,floatingOrigin=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
  const capture=(element,id)=>{try{element?.setPointerCapture?.(id)}catch{}};
  const release=(element,id)=>{try{if(id!=null&&element?.hasPointerCapture?.(id))element.releasePointerCapture(id)}catch{}};
+ // The touch origin stays where the finger landed. Only the drawn ring is clamped at
+ // screen edges so the whole control remains visible. Movement starts at zero.
+ function hideFloating(){
+  if(padElement?.dataset?.floating==='1'){
+   delete padElement.dataset.active
+   const ring=padElement.querySelector?.('.floating-stick');if(ring?.style)ring.style.width=''
+  }
+  floatingOrigin=null
+ }
+ function startFloating(pad,e){
+  if(pad.dataset?.floating!=='1')return
+  const area=pad.getBoundingClientRect(),ring=pad.querySelector?.('.floating-stick')
+  const radius=Math.max(1,Math.min((ring?.getBoundingClientRect?.().width||80)/2,area.width/2,area.height/2))
+  const thumb=ring?.querySelector?.('.floating-thumb')
+  if(ring?.style){ring.style.width=2*radius+'px';ring.style.left=clamp(e.clientX-area.left,radius,area.width-radius)+'px';ring.style.top=clamp(e.clientY-area.top,radius,area.height-radius)+'px'}
+  if(thumb?.style)thumb.style.transform='translate(-50%, -50%)'
+  floatingOrigin={x:e.clientX,y:e.clientY,radius,thumb}
+  pad.dataset.active='1';stick={x:0,y:0}
+ }
  resetPointerInput=()=>{
   const pointers=[[padElement,padPointer],[fireElement,firePointer],[crouchElement,crouchPointer]]
-  padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
+  hideFloating();padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
   stick={};fire=false;keys.KeyC=false
   for(const [element,id] of pointers)release(element,id)
  };
  function pointer(e){
   if(e.pointerId===padPointer){
+   if(floatingOrigin){
+    const o=floatingOrigin,x=(e.clientX-o.x)/o.radius,y=(e.clientY-o.y)/o.radius,n=Math.max(1,Math.hypot(x,y))
+    stick={x:x/n,y:y/n}
+    if(o.thumb?.style)o.thumb.style.transform='translate(-50%, -50%) translate('+stick.x*o.radius*.64+'px,'+stick.y*o.radius*.64+'px)'
+    return
+   }
    const a=padElement?.getBoundingClientRect();
    if(a?.width&&a.height){
     const x=2*(e.clientX-a.left)/a.width-1,y=2*(e.clientY-a.top)/a.height-1,n=Math.max(1,Math.hypot(x,y))
@@ -389,10 +415,10 @@ function inputs(){
   if(!fire&&firePointer!=null){const old=firePointer,element=fireElement;firePointer=null;fireElement=null;release(element,old)}
   const pad=closest(e,'.pad'),button=closest(e,'button'),k=button?.dataset.a;
   if(pad&&padPointer===null){
-   padPointer=e.pointerId;padElement=pad;capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
+   padPointer=e.pointerId;padElement=pad;startFloating(pad,e);capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
    e.preventDefault?.();
   }
-  if(view==='raid'&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
+  if(view==='raid'&&!pad&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
    if(firePointer===null){
     firePointer=e.pointerId;fireElement=k==='KeyJ'?button:cv;capture(fireElement,firePointer);fire=true;
     if(k==='KeyJ'||e.pointerType!=='mouse')mouse={};
@@ -404,7 +430,7 @@ function inputs(){
  },{passive:false});
  window.addEventListener('pointermove',pointer);
  function up(e,cancel=false){
-  if(e.pointerId===padPointer){const element=padElement;padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
+  if(e.pointerId===padPointer){const element=padElement;hideFloating();padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
   if(e.pointerId===firePointer&&(cancel||e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){const element=fireElement;firePointer=null;fireElement=null;fire=false;release(element,e.pointerId)}
   if(e.pointerId===crouchPointer){const element=crouchElement;crouchPointer=null;crouchElement=null;keys.KeyC=false;release(element,e.pointerId)}
  }

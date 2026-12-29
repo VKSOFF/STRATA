@@ -136,6 +136,21 @@ listeners.pointercancel(event(70,50,{target:pad,pointerType:'touch',pointerId:20
 global.matchMedia=q=>({matches:q==='(pointer:fine)'})
 delete localPrefs[screenControlsKey];screenControlsChoice=readScreenControlsChoice();p.pad=true;assert.equal(screenControlsEnabled(),false)
 if(oldPad===undefined)delete p.pad;else p.pad=oldPad
+// Floating movement starts at the actual press, not the fixed ring center.
+global.matchMedia=q=>({matches:q==='(pointer:coarse)'});screenControlsChoice=true;view='raid';menu='';drawUI();assert.ok(mock.innerHTML.includes('data-floating="1"'))
+const thumb={style:{}},ring={style:{},getBoundingClientRect:()=>({width:80}),querySelector:()=>thumb}
+const floating={dataset:{floating:'1'},style:{},closest:s=>s==='.pad'?floating:null,getBoundingClientRect:()=>({left:6,top:150,width:174,height:88}),querySelector:()=>ring,setPointerCapture(){}}
+listeners.pointerdown(event(9,153,{target:floating,pointerType:'touch',pointerId:41,button:0,buttons:1}))
+assert.deepEqual(stick,{x:0,y:0});assert.equal(fire,false);assert.equal(floating.dataset.active,'1')
+assert.equal(ring.style.left,'40px');assert.equal(ring.style.top,'40px')
+listeners.pointermove(event(49,153,{target:cv,pointerType:'touch',pointerId:41,buttons:1}))
+assert.ok(stick.x>.99&&Math.abs(stick.y)<.001);assert.ok(thumb.style.transform.includes('25.6px'))
+listeners.pointerdown(event(200,40,{target:trigger,pointerType:'touch',pointerId:42,button:0,buttons:1}));assert.equal(fire,true)
+listeners.pointercancel(event(49,153,{target:cv,pointerType:'touch',pointerId:41}));assert.equal(floating.dataset.active,undefined);assert.equal(stick.x,undefined);assert.equal(fire,true)
+listeners.pointerup(event(200,40,{target:trigger,pointerType:'touch',pointerId:42,button:0}));assert.equal(fire,false)
+listeners.pointerdown(event(120,215,{target:floating,pointerType:'touch',pointerId:43,button:0,buttons:1}));assert.deepEqual(stick,{x:0,y:0})
+drawUI();assert.equal(floating.dataset.active,undefined);assert.equal(stick.x,undefined)
+console.log('PASS floating mobile joystick neutral start, edge-clamped ring, relative movement, separate firing, cancel and redraw cleanup')
 global.matchMedia=oldMatch;window.localStorage=oldWindowStorage;screenControlsChoice=null
 console.log('PASS device-local screen controls, persistent off/on, touch capture, independent fingers, cancel/lost capture, safe redraw and desktop default')
 
@@ -221,7 +236,7 @@ console.log('PASS device-local screen controls, persistent off/on, touch capture
 // Short-landscape controls and modal CSS use separate rails and predictable rows.
 {
  const css=fs.readFileSync('public/game.css','utf8')
- for(const needle of ['#ui.view-main .title{left:4.7%','@container (max-height:280px)','top:clamp(74px,var(--station-y),calc(100% - 35px))','grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px','grid-column:span 2','min-height:44px','grid-template-rows:auto minmax(0,1fr) auto','touch-action:pan-y'])assert.ok(css.includes(needle),needle)
+ for(const needle of ['#ui.view-main .title{left:4.7%','@container (max-height:280px)','top:clamp(74px,calc(var(--viewport-height)*var(--station-y) - var(--safe-top)),calc(100% - 35px))','grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px','grid-column:span 2','min-height:44px','grid-template-rows:auto minmax(0,1fr) auto','touch-action:pan-y'])assert.ok(css.includes(needle),needle)
  const cap=(lo,v,hi)=>Math.max(lo,Math.min(v,hi))
  const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3]
  for(const [W,H] of [[844,290],[844,390],[756,372],[756,269],[667,260],[579,239]]){
@@ -249,7 +264,14 @@ console.log('PASS device-local screen controls, persistent off/on, touch capture
  }
  const oldView=view,oldMenu=menu,oldCV=cv;cv=mock;view='ship';menu='';drawUI();
  assert.equal(mock.className,'view-ship');assert.ok(mock.innerHTML.includes('ship-stations'))
- for(const [name,x,y] of stations)assert.ok(mock.innerHTML.includes('data-a="open:'+name+'" style="left:'+x+'%;--station-y:'+y+'%"'),'station action preserves the art anchor')
+ const priorMatch=global.matchMedia,priorChoice=screenControlsChoice
+ screenControlsChoice=true;global.matchMedia=q=>({matches:q==='(pointer:coarse)'});drawUI()
+ assert.ok(!mock.innerHTML.includes('class="pad"'),'mobile ship uses direct station taps, no joystick')
+ global.matchMedia=()=>({matches:false});drawUI()
+ assert.ok(mock.innerHTML.includes('class="pad"'),'desktop can still opt into ship joystick')
+ global.matchMedia=priorMatch;screenControlsChoice=priorChoice;drawUI()
+
+ for(const [name,x,y] of stations)assert.ok(mock.innerHTML.includes('data-a="open:'+name+'" style="--station-x:'+x/100+';--station-y:'+y/100+'"'),'station action preserves the art anchor')
  view='main';drawUI();assert.ok(mock.className.includes('view-main'));assert.ok(mock.innerHTML.includes('version'))
  view=oldView;menu=oldMenu;drawUI();cv=oldCV;
  console.log('PASS mobile CSS/DOM layout geometry at 844×290/390, 667×260 and 579×240; central view and scrollable loot')
@@ -355,6 +377,14 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
   assert.ok(Math.abs(v.x)<1e-8&&Math.abs(v.y)<1e-8,JSON.stringify(v))
   const shown=big;big=true;paint(3);big=shown
  }
+ // Fullbleed art rect and true safe UI rect differ; the painted world still fills the canvas.
+ const oldQuery=document.querySelector
+ cv.getBoundingClientRect=()=>({left:0,top:0,width:930,height:371})
+ document.querySelector=q=>q==='#ui'?{getBoundingClientRect:()=>({left:59,top:0,width:812,height:350})}:oldQuery(q)
+ assert.deepEqual(safeCanvasViewport(canvasViewport()),{left:59,top:0,width:812,height:350})
+ paint(3);assert.equal(cv.width,Math.round(820*930/812));assert.equal(cv.height,Math.round(cv.width*371/930));assert.equal(w,cv.width);assert.equal(h,cv.height)
+ const fullAim=quickOrigin(),fullVector=aimVector(fullAim.x,fullAim.y);assert.ok(Math.abs(fullVector.x)<1e-8&&Math.abs(fullVector.y)<1e-8)
+ document.querySelector=oldQuery
  delete cv.getBoundingClientRect
  console.log('PASS safe mobile viewport canvas, HUD, expanded map and consistent aiming origin')
  // Border is visual only, uses the same fixed bounds for all sides and caches the stitched view.
@@ -827,6 +857,10 @@ assert.deepEqual(viewportMetrics({width:852.8,height:313.9,offsetTop:2.6,offsetL
 assert.equal(viewportMetrics({width:500,height:300,scale:1.6},999,999),null)
 assert.deepEqual(viewportMetrics(null,820,360),{width:820,height:360,left:0,top:0})
 assert.equal(viewportMetrics(null,0,0),null)
+assert.deepEqual(viewportMetrics({width:852,height:337,offsetTop:0,scale:1},852,393,true),{width:852,height:337,left:0,top:0})
+assert.deepEqual(viewportMetrics({width:852,height:393,scale:1},852,337,true),{width:852,height:393,left:0,top:0})
+// Ordinary Safari must not draw beyond the visible toolbar.
+assert.deepEqual(viewportMetrics({width:852,height:337,offsetTop:10,scale:1},852,393,false),{width:852,height:337,left:0,top:10})
 const oldFullDoc=document.documentElement,navDesc=Object.getOwnPropertyDescriptor(globalThis,'navigator'),oldFullscreenMatch=global.matchMedia;
 (async()=>{
  try{

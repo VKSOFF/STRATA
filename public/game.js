@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.15","build":"405492ca295c1ff5014a"};
+window.STRATA_BUILD={"version":"0.9.16","build":"eff8be2dd51d5f618d0c"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -1891,6 +1891,12 @@ function canvasViewport(){
  const b=cv?.getBoundingClientRect?.(),width=b?.width||cv?.clientWidth||innerWidth,height=b?.height||cv?.clientHeight||innerHeight
  return {width:Math.max(1,width),height:Math.max(1,height)}
 }
+// Keep the interactive HUD in the measured safe rectangle while the decor and world fill the screen.
+function safeCanvasViewport(viewport){
+ const frame=cv?.getBoundingClientRect?.(),safe=$('#ui')?.getBoundingClientRect?.()
+ if(!frame?.width||!safe?.width||!safe.height)return {left:0,top:0,width:viewport.width,height:viewport.height}
+ return {left:safe.left-frame.left,top:safe.top-frame.top,width:safe.width,height:safe.height}
+}
 function rect(x,y,l,b,col){c.fillStyle=col;c.fillRect(x,y,l,b)}
 function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)}
 function label(str,x,y,col=white,size=12,align='left'){
@@ -2436,12 +2442,12 @@ function drawWorldEdge(x,y,width,height,zone){
 }
 function paint(t){
  if(view==='main')return
- const viewport=canvasViewport();w=820;h=Math.max(1,Math.round(w*viewport.height/viewport.width))
+ const viewport=canvasViewport(),safe=safeCanvasViewport(viewport);w=Math.max(820,Math.round(820*viewport.width/safe.width));h=Math.max(1,Math.round(w*viewport.height/viewport.width))
  compactCanvas=viewport.width>viewport.height&&(viewport.height<=520||defaultScreenControls())
 
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
- if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
+ if(view==='ship'){c.save();c.scale(w/820,h/461);player(hero,t);c.restore();return}
  const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
  cx=r.x-visibleW/2;cy=r.y-deckRise(r)-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
  for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(alienWorld()?alienGroundTile(x,y,r.z):r.z>=6?media.steel:media.floor,x,y,416,416)
@@ -2502,14 +2508,18 @@ function paint(t){
  }
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
- const a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
+ const a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint()
  const distances=r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м')
  const sector=expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации'
  const info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
  const infoColor=ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint
- let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
+ let dir=aim();circle(w/2+Math.cos(dir)*67*WORLD_ZOOM,h/2-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
+ const fullW=w,fullH=h,sx=w/viewport.width,sy=h/viewport.height
+ c.save();c.translate(safe.left*sx,safe.top*sy)
+ w=safe.width*sx;h=safe.height*sy
+ const x=w/2,y=h/2
  if(compactCanvas){
-  // The canvas is already inset to the safe playable viewport by the shell.
+  // HUD space is translated into the measured safe playable viewport.
   // Keep the entire left/right rail and joystick free below the first 44 logical pixels.
   rect(8,5,176,38,ink);label('♥ '+health()+'   ◈ '+r.armor+'   ✚ '+r.med+'   ◉ '+r.revive,15,17,white,12)
   rect(15,21,162,4,'#352f4d');rect(15,21,162*clamp(health()/amt(maxhp),0,1),4,red)
@@ -2538,7 +2548,7 @@ function paint(t){
   label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
   if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,infoColor,12,'center')}
  }
- mapHUD()
+ mapHUD();w=fullW;h=fullH;c.restore()
 }
 
 
@@ -2556,7 +2566,9 @@ function toggleScreenControls(){
  screenControlsChoice=!screenControlsEnabled()
  try{window.localStorage?.setItem(screenControlsKey,screenControlsChoice?'1':'0')}catch{}
 }
-const joystick=()=>'<div class="pad" aria-label="Джойстик движения">✥</div>'
+const joystick=()=>view==='raid'&&defaultScreenControls()?
+ '<div class="pad" data-floating="1" aria-label="Область движения"><div class="floating-stick"><i class="floating-thumb">✥</i></div></div>':
+ '<div class="pad" aria-label="Джойстик движения">✥</div>'
 const slots={gun:'Основное',alt:'Запасное',round:'Боезапас',bomb:'Гранаты',armor:'Костюм',bag:'Рюкзак',safe:'Сейф',...Object.fromEntries(mods.map((v,i)=>['m'+i,v]))}
 function salvage(i){
  const d=D[i];if(d.q===4)return null
@@ -2828,7 +2840,7 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;--station-y:${y}%">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="--station-x:${x/100};--station-y:${y/100}">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()&&!defaultScreenControls()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
 
  if(menu)html+=`<div class="shade${menu==='Резонанс'||menu==='Таланты'?' compact-shade':''}"><section class="panel${menu==='Резонанс'?' resonance-window':menu==='Таланты'?' talents-window':''}${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  const ui=$('#ui');ui.className='view-'+view+(quickMenu&&!menu?' quick-open':'');ui.innerHTML=html
@@ -2846,7 +2858,7 @@ function panel(){
  <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Ориентируйся по карте. Найди ближайшие контейнеры, нажми E, чтобы открыть. Выбери одно из трёх усилений.</p>
  <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
- <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
+ <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне коснись свободной области слева внизу: джойстик появится под пальцем. Для стрельбы удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
  case 'Полный экран':return fullscreenHelpPanel()
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(screenControlsEnabled()?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
 
@@ -2906,7 +2918,14 @@ function fullscreenHelpPanel(){
  P('full-back','Понятно')+'</section>'
 }
 async function toggleFullscreen(){
- if(isStandalone()){tell('STRATA уже открыта отдельным веб-приложением');return}
+ if(isStandalone()){
+  const screen=window.screen,visible=window.visualViewport,height=visible?.height||window.innerHeight,width=visible?.width||window.innerWidth
+  if(appleMobile()&&width>height&&screen&&Math.min(screen.width,screen.height)-height>=40){
+   // iOS standalone apps launched sideways can report a shortened drawable viewport.
+   tell('Поверни iPhone вертикально и обратно, не закрывая STRATA.');return
+  }
+  tell('STRATA уже открыта отдельным веб-приложением');return
+ }
  try{
   const element=document.fullscreenElement||document.webkitFullscreenElement
   const exit=document.exitFullscreen||document.webkitExitFullscreen
@@ -3297,16 +3316,17 @@ function watchForUpdate(){
 }
 let resetPointerInput=()=>{}
 // Dynamic mobile viewport sizing. Keep accessible pinch zoom independent from game layout.
-function viewportMetrics(v,width,height){
+function viewportMetrics(v,width,height,standalone=false){
  if(v&&Number.isFinite(v.scale)&&Math.abs(v.scale-1)>.02)return null
  const w=Math.floor(v?.width||width),h=Math.floor(v?.height||height)
  if(!(w>0&&h>0))return null
- return {width:w,height:h,left:Math.round(v?.offsetLeft||0),top:Math.round(v?.offsetTop||0)}
+ return {width:w,height:h,left:standalone?0:Math.round(v?.offsetLeft||0),top:standalone?0:Math.round(v?.offsetTop||0)}
 }
 function sizeGameViewport(){
- const v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight),style=document.documentElement?.style
+ const standalone=isStandalone(),v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight,standalone),style=document.documentElement?.style
  if(!v||!style?.setProperty)return
  for(const [key,value] of Object.entries(v))style.setProperty('--viewport-'+key,value+'px')
+ resetPointerInput()
 }
 function watchGameViewport(){
  sizeGameViewport()
@@ -3373,18 +3393,43 @@ function inputs(){
   const command=e.target.closest('button')?.dataset.a
   if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
- let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null;
+ let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null,floatingOrigin=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
  const capture=(element,id)=>{try{element?.setPointerCapture?.(id)}catch{}};
  const release=(element,id)=>{try{if(id!=null&&element?.hasPointerCapture?.(id))element.releasePointerCapture(id)}catch{}};
+ // The touch origin stays where the finger landed. Only the drawn ring is clamped at
+ // screen edges so the whole control remains visible. Movement starts at zero.
+ function hideFloating(){
+  if(padElement?.dataset?.floating==='1'){
+   delete padElement.dataset.active
+   const ring=padElement.querySelector?.('.floating-stick');if(ring?.style)ring.style.width=''
+  }
+  floatingOrigin=null
+ }
+ function startFloating(pad,e){
+  if(pad.dataset?.floating!=='1')return
+  const area=pad.getBoundingClientRect(),ring=pad.querySelector?.('.floating-stick')
+  const radius=Math.max(1,Math.min((ring?.getBoundingClientRect?.().width||80)/2,area.width/2,area.height/2))
+  const thumb=ring?.querySelector?.('.floating-thumb')
+  if(ring?.style){ring.style.width=2*radius+'px';ring.style.left=clamp(e.clientX-area.left,radius,area.width-radius)+'px';ring.style.top=clamp(e.clientY-area.top,radius,area.height-radius)+'px'}
+  if(thumb?.style)thumb.style.transform='translate(-50%, -50%)'
+  floatingOrigin={x:e.clientX,y:e.clientY,radius,thumb}
+  pad.dataset.active='1';stick={x:0,y:0}
+ }
  resetPointerInput=()=>{
   const pointers=[[padElement,padPointer],[fireElement,firePointer],[crouchElement,crouchPointer]]
-  padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
+  hideFloating();padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
   stick={};fire=false;keys.KeyC=false
   for(const [element,id] of pointers)release(element,id)
  };
  function pointer(e){
   if(e.pointerId===padPointer){
+   if(floatingOrigin){
+    const o=floatingOrigin,x=(e.clientX-o.x)/o.radius,y=(e.clientY-o.y)/o.radius,n=Math.max(1,Math.hypot(x,y))
+    stick={x:x/n,y:y/n}
+    if(o.thumb?.style)o.thumb.style.transform='translate(-50%, -50%) translate('+stick.x*o.radius*.64+'px,'+stick.y*o.radius*.64+'px)'
+    return
+   }
    const a=padElement?.getBoundingClientRect();
    if(a?.width&&a.height){
     const x=2*(e.clientX-a.left)/a.width-1,y=2*(e.clientY-a.top)/a.height-1,n=Math.max(1,Math.hypot(x,y))
@@ -3400,10 +3445,10 @@ function inputs(){
   if(!fire&&firePointer!=null){const old=firePointer,element=fireElement;firePointer=null;fireElement=null;release(element,old)}
   const pad=closest(e,'.pad'),button=closest(e,'button'),k=button?.dataset.a;
   if(pad&&padPointer===null){
-   padPointer=e.pointerId;padElement=pad;capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
+   padPointer=e.pointerId;padElement=pad;startFloating(pad,e);capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
    e.preventDefault?.();
   }
-  if(view==='raid'&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
+  if(view==='raid'&&!pad&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
    if(firePointer===null){
     firePointer=e.pointerId;fireElement=k==='KeyJ'?button:cv;capture(fireElement,firePointer);fire=true;
     if(k==='KeyJ'||e.pointerType!=='mouse')mouse={};
@@ -3415,7 +3460,7 @@ function inputs(){
  },{passive:false});
  window.addEventListener('pointermove',pointer);
  function up(e,cancel=false){
-  if(e.pointerId===padPointer){const element=padElement;padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
+  if(e.pointerId===padPointer){const element=padElement;hideFloating();padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
   if(e.pointerId===firePointer&&(cancel||e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){const element=fireElement;firePointer=null;fireElement=null;fire=false;release(element,e.pointerId)}
   if(e.pointerId===crouchPointer){const element=crouchElement;crouchPointer=null;crouchElement=null;keys.KeyC=false;release(element,e.pointerId)}
  }
