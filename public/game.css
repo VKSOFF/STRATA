@@ -71,9 +71,9 @@ html,body{height:100%;width:100%;overscroll-behavior:none}
 .fullscreen-help li{margin:.4em 0}
 
 
-/* Safari landscape: use the shell's safe playable box rather than the old
-   percentage positions that stacked over the canvas or modal scroll area. */
+/* Safari landscape uses the shell's safe playable box for all interactive controls. */
 .ship-stations{display:contents}
+.loc{top:var(--station-y)}
 html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (orientation:landscape) and (max-height:520px), (orientation:landscape) and (pointer:coarse){
  #ui{font-size:clamp(12px,1.35vw,15px)}
@@ -81,17 +81,24 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #ui .corner,#ui .top{top:6px;max-width:calc(100% - 12px);gap:4px;padding:0}
  #ui .corner{right:6px}#ui .top{left:6px}
  #ui .corner button,#ui .top button{padding:5px 8px;min-width:44px;text-align:center}
- #ui .view-main,#ui .view-ship{overflow:hidden}
- #ui.view-main .title{left:auto;top:56px;bottom:25px;right:12px;width:min(48%,330px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;gap:6px;font-size:clamp(12px,1.6vw,16px);text-shadow:none}
- #ui.view-main .title button{min-width:0;min-height:44px;padding:6px 9px;white-space:normal;line-height:1.15;background:#14162de8;border:1px solid #625a87;text-shadow:none}
- #ui.view-main .title .primary{grid-column:1/-1;margin:0;color:#242039;background:#ffbc53;clip-path:none;box-shadow:none;border:1px solid #ffdc72;font-size:1.02em}
+ /* Keep the same composition as desktop. Only the controls are inside the safe area;
+    dim extensions around the scene give the notch and home indicator quiet backing. */
+ body:has(#ui:is(.view-main,.view-ship))::before{content:'';position:fixed;left:var(--viewport-left);top:var(--viewport-top);width:var(--viewport-width);height:var(--viewport-height);background:var(--scene-edge) center/cover no-repeat;filter:blur(16px) brightness(.53);pointer-events:none}
+ body:has(#ui.view-main){--scene-edge:url("./dawn.webp")}
+ body:has(#ui.view-ship){--scene-edge:url("./cabin.webp")}
+ #ui.view-main .title{left:4.7%;top:43%;width:clamp(210px,38%,288px);max-width:48%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:clamp(11px,1.52vw,14px);text-shadow:none}
+ #ui.view-main .title button{min-width:0;padding:4px 7px;line-height:1.12;background:#14162de8;border:1px solid #625a87;text-shadow:none}
+ #ui.view-main .title .primary{grid-column:1/-1;margin:0;color:#242039;background:#ffbc53;clip-path:none;box-shadow:none;border:1px solid #ffdc72;font-size:1.13em}
  #ui.view-main .title button:last-child{grid-column:1/-1}
- #ui.view-main .version{left:12px;bottom:7px;top:auto;right:auto;font-size:10px;letter-spacing:.04em}
+ #ui.view-main{container-type:size}
+ @container (max-height:280px){
+  #ui.view-main .title{grid-template-columns:repeat(3,minmax(0,1fr));width:clamp(225px,42%,300px);max-width:53%}
+  #ui.view-main .title button:last-child{grid-column:auto}
+ }
+ #ui.view-main .version{left:4.7%;bottom:6px;top:auto;right:auto;font-size:10px;letter-spacing:.04em}
  #ui.view-ship .top{max-width:49%;white-space:nowrap}#ui.view-ship .corner{max-width:49%}
- #ui.view-ship .ship-stations{display:grid;position:absolute;left:8px;right:8px;top:56px;bottom:8px;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:7px;align-content:center;align-items:end;pointer-events:none}
- #ui.view-ship .loc{position:relative;inset:auto!important;transform:none;width:100%;min-height:44px;font-size:clamp(12px,1.6vw,16px);text-align:center;align-self:end;box-shadow:none;overflow-wrap:anywhere;pointer-events:auto;padding:6px 4px}
- #ui.view-ship .loc:after{display:none}
- #ui.view-ship:has(.pad) .ship-stations{left:calc(clamp(76px,calc(var(--game-height,100dvh) * .35),124px) + 18px)}
+ #ui.view-ship .loc{top:clamp(74px,var(--station-y),calc(100% - 35px));min-width:64px;min-height:44px;font-size:clamp(11px,1.5vw,14px);text-align:center;white-space:nowrap;padding:4px 8px;line-height:1.1}
+ #ui.view-ship .loc:after{left:50%;transform:translateX(-50%)}
  #ui .foot{display:none}
  /* Raid: two rails leave viewport centre and map/pilot indicators unobscured. */
  #ui.view-raid{--rail-top:max(48px,calc(var(--game-width,100vw)*.055 + 4px))} #ui.view-raid .hud{position:absolute;top:var(--rail-top);left:6px;right:auto;display:flex;flex-wrap:wrap;align-items:flex-start;max-width:min(42%,270px);gap:3px;font-size:12px}
@@ -147,3 +154,23 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #ui .device-code input{min-height:44px;font-size:16px}
 }
 
+
+/* Perk choices leave the raid visible; the longer talent tree scrolls in its own card. */
+@media (any-pointer:coarse){
+ #ui .compact-shade{place-items:center;padding:6px;background:#07071a80}
+ #root .compact-shade .panel{width:min(86%,560px);height:auto;max-height:88%;min-height:0;border-radius:6px;box-shadow:0 4px 16px #08032080}
+ #root .compact-shade .talents-window{max-height:82%;width:min(88%,650px)}
+ #root .compact-shade .head{padding:0 6px;min-height:44px;flex-shrink:0;gap:5px}
+ #root .compact-shade .head strong{font-size:16px}
+ #root .compact-shade .head b,#root .compact-shade .head em{font-size:11px;white-space:nowrap}
+ #root .compact-shade .head button{flex:none;min-width:44px;min-height:44px;text-align:center;padding:4px}
+ #root .compact-shade .content{padding:8px;font-size:13px;overflow:auto}
+ #root .compact-shade .content button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+ #root .resonance-window .head :is(b,em){display:none}
+ #root .resonance-window .content h2{margin:0 0 6px;font-size:15px;line-height:1.2}
+ #root .resonance-window .content .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:5px;margin:0 0 6px}
+ #root .resonance-window .content .grid button{padding:6px 7px;line-height:1.2}
+ #root .resonance-window .content .grid p{margin:3px 0 0;font-size:12px;line-height:1.25}
+ #root .resonance-window .content .grid em{display:block;margin-top:3px;font-size:11px;line-height:1.25}
+ #root .resonance-window [data-a="reroll"]{font-size:12px}
+}

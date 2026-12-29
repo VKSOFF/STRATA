@@ -8,7 +8,7 @@ global.localStorage={setItem(){}}
 eval(build+`
 music={paused:false};cv=mock;media.dawn=media.cabin={src:''}
 assert.equal(D.length,250);assert.equal(D[230].k,'key')
-for(let m of ['Профиль','Контракты','Склад','Биржа','Каталог','Верстак','Таланты','Архив','Справка','Настройки','Высадка'])click('open:'+m)
+for(let m of ['Профиль','Контракты','Склад','Биржа','Каталог','Верстак','Таланты','Архив','Справка','Настройки','Высадка']){click('open:'+m);if(m==='Таланты'){assert.ok(mock.innerHTML.includes('talents-window'));assert.ok(mock.innerHTML.includes('compact-shade'))}}
 click('open:Склад');click('off:gun');assert.equal(p.stock[2],1);click('item:2');click('equip:gun');assert.equal(p.gear.gun,2)
 launch(2,3);r.x=526;interact();assert.equal(menu,'Контейнер');click('inspect:box:157');click('transfer:take:1');click('close');assert.deepEqual(r.secure,[157]);end(false,'test');assert.equal(p.stock[157],10);assert.equal(p.gear.gun,undefined)
 for(let z=0;z<10;z++){
@@ -221,12 +221,24 @@ console.log('PASS device-local screen controls, persistent off/on, touch capture
 // Short-landscape controls and modal CSS use separate rails and predictable rows.
 {
  const css=fs.readFileSync('public/game.css','utf8')
- for(const needle of ['#ui.view-main .title{left:auto','grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px','grid-column:span 2','min-height:44px','grid-template-rows:auto minmax(0,1fr) auto','touch-action:pan-y'])assert.ok(css.includes(needle),needle)
+ for(const needle of ['#ui.view-main .title{left:4.7%','@container (max-height:280px)','top:clamp(74px,var(--station-y),calc(100% - 35px))','grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px','grid-column:span 2','min-height:44px','grid-template-rows:auto minmax(0,1fr) auto','touch-action:pan-y'])assert.ok(css.includes(needle),needle)
  const cap=(lo,v,hi)=>Math.max(lo,Math.min(v,hi))
- for(const [W,H] of [[844,290],[844,390],[667,260],[579,240]]){
-  const titleH=3*44+2*6, titleY=56+(H-25-56-titleH)/2
-  assert.ok(titleY>=56&&titleY+titleH<=H-25)
-  const titleX=W-12-Math.min(W*.48,330);assert.ok(titleX>W*.4)
+ const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3]
+ for(const [W,H] of [[844,290],[844,390],[756,372],[756,269],[667,260],[579,239]]){
+  const short=H<=280,columns=short?3:2,rows=short?2:3,titleH=rows*44+(rows-1)*4,titleY=H*.43
+  const titleX=W*.047,titleW=Math.min(short?W*.53:W*.48,short?cap(225,W*.42,300):cap(210,W*.38,288))
+  assert.ok(titleY>=50&&titleY+titleH<=H-17,'menu sits below art and above version')
+  assert.ok(titleX+titleW<=W*.55&&(titleW-(columns-1)*4)/columns>=68,'menu leaves the ship clear and has usable touch targets')
+  const joySize=cap(76,H*.35,124),joy=[8,H-8-joySize,8+joySize,H-8]
+  const labels=stations.map(([name,x,y])=>{
+   const cx=W*x/100,cy=cap(74,H*y/100,H-35),half=name==='Контракты'?57:43
+   assert.ok(cx-half>=0&&cx+half<=W&&cy-22>=50&&cy+22<=H,'station within HQ and clear of top bar')
+   return [cx-half,cy-22,cx+half,cy+22]
+  })
+  for(const [i,label] of labels.entries()){
+   assert.ok(!hit(label,joy),'station clear of joystick')
+   for(const other of labels.slice(i+1))assert.ok(!hit(label,other),'stations do not overlap')
+  }
   const pad=cap(76,H*.35,124),padY=H-pad-8,ctrlW=cap(200,W*.28,250),ctrlY=H-6-3*44-2*4
   assert.ok(padY>=100&&ctrlY>=50,'bottom controls clear top rails')
   assert.ok((ctrlW-3*4)/4>=44,'44px action targets')
@@ -237,6 +249,7 @@ console.log('PASS device-local screen controls, persistent off/on, touch capture
  }
  const oldView=view,oldMenu=menu,oldCV=cv;cv=mock;view='ship';menu='';drawUI();
  assert.equal(mock.className,'view-ship');assert.ok(mock.innerHTML.includes('ship-stations'))
+ for(const [name,x,y] of stations)assert.ok(mock.innerHTML.includes('data-a="open:'+name+'" style="left:'+x+'%;--station-y:'+y+'%"'),'station action preserves the art anchor')
  view='main';drawUI();assert.ok(mock.className.includes('view-main'));assert.ok(mock.innerHTML.includes('version'))
  view=oldView;menu=oldMenu;drawUI();cv=oldCV;
  console.log('PASS mobile CSS/DOM layout geometry at 844×290/390, 667×260 and 579×240; central view and scrollable loot')
@@ -713,7 +726,7 @@ for(const panelName of ['Груз','Настройки','Справка','Про
 }
 click('open:Груз');r.xp=0;gain(2);assert.equal(menu,'Груз');assert.ok(r.options.length);const choices=[...r.options]
 click('pause');assert.equal(menu,'Пауза');click('close');assert.equal(menu,'Груз');assert.deepEqual(r.options,choices)
-click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);const rt=r.t;tick(.1);assert.ok(r.t>rt)
+click('close');assert.equal(menu,'Резонанс');assert.ok(mock.innerHTML.includes('resonance-window'));assert.ok(mock.innerHTML.includes('compact-shade'));assert.deepEqual(r.options,choices);const rt=r.t;tick(.1);assert.ok(r.t>rt)
 click('pause');tick(.5);assert.equal(r.t,rt+.1);click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(r.optionsHidden,true);assert.ok(mock.innerHTML.includes('resume-resonance'));assert.deepEqual(r.options,choices);click('resume-resonance');assert.equal(menu,'Резонанс');click('mod:'+choices[0]);assert.equal(menu,'');assert.equal(r.optionsHidden,undefined)
 click('quick:weapon');assert.equal(quickMenu,'weapon');listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(quickMenu,'');listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(menu,'');click('quick:weapon');click('pause');click('close');assert.equal(quickMenu,'weapon');click('quick-close')
 r.boxes=[{x:r.x,y:r.y,k:4,items:{157:1},native:{157:1}}];interact();assert.equal(menu,'Контейнер');listeners.keydown(raidEsc);assert.equal(menu,'');big=true;listeners.keydown(raidEsc);assert.equal(menu,'');assert.equal(big,false);listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');
