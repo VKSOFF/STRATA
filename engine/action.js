@@ -105,7 +105,7 @@ function end(win,cause){
  if(a.log){p.high=Math.max(p.high,Math.min(9,a.z+1));p.tokens+=2;p.cash+=2500}
  }
  p.stats[0]++;p.stats[2]+=a.kills;p.stats[3]+=win?a.loot:0;p.stats[4]+=a.boss||0
- for(let id of [day(),-Math.floor((day()+3)/7)]){let v=p.daily[id]??=[0,0,0];v[0]+=a.kills;v[1]+=+win;v[2]+=win?a.loot:0}
+ recordContractProgress([a.kills,+win,win?a.loot:0])
  let xp=10+a.kills*18+a.loot*6+(win?60:0)+(a.log&&win?120:0)
  const gained=addPilotXP(xp)
  result=`<h1>${win?'Эвакуация завершена':'Сигнал потерян'}</h1>${maps[a.z]} · ${clock(a.t)} · ${cause}<h3>+${xp} опыта　 /　 Устранено ${a.kills}</h3>${gained?'<p>Новых очков изучения: +'+gained+'</p>':''}${win&&a.log?'<p>'+stories[a.z]+'</p>+2 жетона · +2 500 STR':''}<p>${win?'Доставлено':'Спасено в сейфе'} · ${kept.map(i=>D[i].name).join(', ')||'пусто'}</p>`

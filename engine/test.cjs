@@ -160,5 +160,31 @@ const old={i:157,k:4};assert.deepEqual(boxItems(old),{157:1});assert.deepEqual(b
 assert.ok(item(97).includes('title='))
 p=fresh();r=null;view='ship';menu='Склад';s={id:0};p.stock[0]=1;let metal=p.stock[157];click('salvage');assert.equal(p.stock[0],undefined);assert.equal(p.stock[157],metal+1)
 console.log('PASS loot 1–6, rarity, exact capacity error, two-way transfers, persistent containers, no XP farming, real salvage and detail tooltip')
+// Repeatable contracts: real cooldowns, no double claim, no calendar reset or banking.
+let ct=Date.UTC(2026,11,29,23,59,50),realNow=Date.now;Date.now=()=>ct;
+p=fresh();r=null;view='ship';click('open:Контракты');assert.ok(panel().includes('В процессе'));
+let bank=p.cash,tokens=p.tokens;
+click('claim:0:0');assert.equal(p.cash,bank);assert.equal(p.tokens,tokens);
+recordContractProgress([4,1,7]);assert.equal(p.contracts[0][0].progress,4);
+recordContractProgress([1,1,1]);assert.ok(panel().includes('Цель выполнена · награда доступна'));
+click('claim:0:0');assert.equal(p.cash,bank+1500);assert.equal(p.tokens,tokens+1);let expiry=p.contracts[0][0].readyAt;
+assert.equal(expiry,ct+20*60000);assert.ok(panel().includes('Контракт выполнен'));assert.ok(panel().includes('00:20:00'));assert.ok(!panel().includes('-1000000'));
+click('claim:0:0');assert.equal(p.cash,bank+1500);assert.equal(p.tokens,tokens+1);
+ct+=15*1000;recordContractProgress([100,100,100]);assert.equal(p.contracts[0][0].progress,5);assert.equal(p.contracts[0][0].readyAt,expiry);
+assert.ok(panel().includes('00:19:45'));p=JSON.parse(JSON.stringify(p));ensureContracts();assert.equal(p.contracts[0][0].readyAt,expiry);
+click('claim:1:0');assert.equal(p.contracts[1][0].readyAt,ct+240*60000);assert.equal(p.cash,bank+9500);
+ct=expiry;ensureContracts();assert.deepEqual(p.contracts[0][0],{progress:0,readyAt:0});assert.equal(p.contracts[1][0].progress,25);
+assert.ok(panel().includes('0/5'));click('claim:0:0');assert.equal(p.cash,bank+9500);recordContractProgress([1,0,0]);assert.equal(p.contracts[0][0].progress,1);
+// Legacy in-progress, reward already queued, and paid sentinel from earlier client.
+p=fresh();const dd=Math.floor(ct/86400000),ww=-Math.floor((dd+3)/7);p.daily[dd]=[-999998,2,7];p.daily[ww]=[24,-1000000,40];bank=p.cash;tokens=p.tokens;
+ensureContracts();assert.equal(p.contracts[0][0].readyAt,ct+20*60000);assert.equal(p.contracts[0][1].progress,2);assert.equal(p.contracts[0][2].progress,7);assert.equal(p.contracts[1][0].progress,24);assert.equal(p.contracts[1][1].readyAt,ct+360*60000);assert.equal(p.contracts[1][2].progress,40);
+assert.equal(claimContract(0,0),false);assert.equal(claimContract(1,1),false);assert.equal(p.cash,bank);assert.equal(p.tokens,tokens);assert.ok(!panel().includes('-999998'));
+expiry=p.contracts[0][0].readyAt;p=JSON.parse(JSON.stringify(p));ct+=1000;ensureContracts();assert.equal(p.contracts[0][0].readyAt,expiry);
+for(let k=0;k<2;k++)for(let j=0;j<3;j++)assert.ok(contractDef(1,j).minutes>contractDef(0,j).minutes);
+assert.equal(claimContract(2,0),false);assert.equal(claimContract(0,-1),false);
+// Actual raid completion settles contract progress only once, per the original gameplay.
+p=fresh();launch(0);r.kills=3;r.loot=2;end(false,'test');assert.equal(p.contracts[0][0].progress,3);assert.equal(p.contracts[0][1].progress,0);assert.equal(p.contracts[0][2].progress,0);
+launch(0);r.kills=2;r.loot=8;end(true,'test');assert.equal(p.contracts[0][0].progress,5);assert.equal(p.contracts[0][1].progress,1);assert.equal(p.contracts[0][2].progress,8);
+Date.now=realNow;console.log('PASS recurring contract UI, actual raid settlement, legacy payment, persisted countdown, midnight, expiry and double claim prevention');
 clearTimeout(timer)
 })();`)

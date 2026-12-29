@@ -39,6 +39,45 @@ const effects=['Импульс|Рывок заряжает двойной выс
 const combos=[[0,1,'Гроза','Взрывной удар после рывка'],[1,2,'Сталь','За метку +20 щита'],[3,4,'Засада','Двойной урон из тени'],[5,6,'Триада','Третий выстрел'],[7,24,'Сверхновая','Урон взрыва ×2'],[8,9,'Индукция','Разряд ранит'],[10,12,'Ремонт','Лечение чинит щит'],[11,16,'Ярость','Без щита урон ×2'],[13,14,'Курьер','Вес груза вдвое меньше'],[15,18,'Стабилизатор','Урон +30%'],[17,22,'Таран','Двойной урон рывка'],[19,27,'Шквал','Тройной урон каждый третий выстрел'],[20,23,'Хрупкость','Бонус по замедленным целям'],[21,25,'Бастион','Полное возрождение'],[26,29,'Полет','Рывок без задержки']]
 function fresh(){return {cash:15000,tokens:2,stock:{0:1,38:1,95:1,110:1,120:4,123:2,142:7,157:9,172:5},gear:{gun:2,alt:0,round:46,bomb:132,armor:96,bag:112,safe:111},xp:0,level:1,points:1,known:[0,4],hot:[0,4],wear:{},plans:[],logs:[],jobs:[],work:1,storage:1,fav:[],lock:[],stats:[0,0,0,0,0],daily:{},high:0,cycle:0,zone:0,aim:1,music:true,fx:true,zoom:1,tag:'Пилот '+Math.floor(1000+Math.random()*8999),raid:null}}
 let p=fresh(),r=null,view='main',menu='',s={},net={lots:[],top:[]},rev=0,online=false
+// Recurring contract slots are independent of calendar days; epoch timestamps survive reload/offline time.
+function contractDef(k,j){
+ if(!Number.isInteger(k)||k<0||k>1||!Number.isInteger(j)||j<0||j>2)return null
+ return {goal:[5,2,8][j]*(k?5:1),minutes:(k?[240,360,480]:[20,30,40])[j],cash:k?8000:1500,tokens:k?5:1,label:['Устранить противников','Успешно эвакуироваться','Вывезти добычу'][j]}
+}
+function ensureContracts(now=Date.now()){
+ let changed=false
+ if(!Array.isArray(p.contracts)){
+  const d=Math.floor(now/86400000), legacy=p.daily||{}, periods=[d,-Math.floor((d+3)/7)]
+  p.contracts=range(2).map(k=>range(3).map(j=>{
+   const def=contractDef(k,j),old=Number(legacy[periods[k]]?.[j])||0
+   // A negative legacy sentinel means reward already paid, even if later raids incremented it.
+   return old<0?{progress:def.goal,readyAt:now+def.minutes*60000}:{progress:clamp(Math.floor(old),0,def.goal),readyAt:0}
+  }));changed=true
+ }
+ for(let k=0;k<2;k++){
+  if(!Array.isArray(p.contracts[k])){p.contracts[k]=[];changed=true}
+  for(let j=0;j<3;j++){
+   const def=contractDef(k,j),a=p.contracts[k][j]
+   if(!a||!Number.isFinite(a.progress)||!Number.isFinite(a.readyAt)){p.contracts[k][j]={progress:0,readyAt:0};changed=true;continue}
+   if(a.readyAt>0&&a.readyAt<=now){a.readyAt=0;a.progress=0;changed=true}
+  }
+ }
+ return changed
+}
+function recordContractProgress(values,now=Date.now()){
+ ensureContracts(now)
+ for(let k=0;k<2;k++)for(let j=0;j<3;j++){
+  const a=p.contracts[k][j],def=contractDef(k,j),gain=Number(values[j])||0
+  if(!a.readyAt&&gain>0)a.progress=Math.min(def.goal,a.progress+Math.floor(gain))
+ }
+}
+function claimContract(k,j,now=Date.now()){
+ const def=contractDef(k,j);if(!def)return false
+ ensureContracts(now);const a=p.contracts[k][j]
+ if(a.readyAt||a.progress<def.goal)return false
+ a.readyAt=now+def.minutes*60000;a.progress=def.goal;p.cash+=def.cash;p.tokens+=def.tokens
+ return true
+}
 function inc(a,i,n=1){a[i]=(a[i]||0)+n;if(a[i]<=0)delete a[i]}
 function receive(i,n=1){inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
 const hot=i=>p.hot.includes(i),perk=i=>r.mods.includes(i),combo=i=>perk(combos[i][0])&&perk(combos[i][1]),rank=i=>D[i]?.q??-1,charge=i=>[1,2,3,2][i%4],power=()=>4+Math.floor(p.level/5)+Math.min(3,p.cycle),used=()=>p.hot.reduce((v,i)=>v+charge(i),0)

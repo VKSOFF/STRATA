@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.4","build":"34c14fcec3223b946bb8"};
+window.STRATA_BUILD={"version":"0.9.5","build":"21e53f5fd2aff862909f"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -622,6 +622,45 @@ const effects=['Импульс|Рывок заряжает двойной выс
 const combos=[[0,1,'Гроза','Взрывной удар после рывка'],[1,2,'Сталь','За метку +20 щита'],[3,4,'Засада','Двойной урон из тени'],[5,6,'Триада','Третий выстрел'],[7,24,'Сверхновая','Урон взрыва ×2'],[8,9,'Индукция','Разряд ранит'],[10,12,'Ремонт','Лечение чинит щит'],[11,16,'Ярость','Без щита урон ×2'],[13,14,'Курьер','Вес груза вдвое меньше'],[15,18,'Стабилизатор','Урон +30%'],[17,22,'Таран','Двойной урон рывка'],[19,27,'Шквал','Тройной урон каждый третий выстрел'],[20,23,'Хрупкость','Бонус по замедленным целям'],[21,25,'Бастион','Полное возрождение'],[26,29,'Полет','Рывок без задержки']]
 function fresh(){return {cash:15000,tokens:2,stock:{0:1,38:1,95:1,110:1,120:4,123:2,142:7,157:9,172:5},gear:{gun:2,alt:0,round:46,bomb:132,armor:96,bag:112,safe:111},xp:0,level:1,points:1,known:[0,4],hot:[0,4],wear:{},plans:[],logs:[],jobs:[],work:1,storage:1,fav:[],lock:[],stats:[0,0,0,0,0],daily:{},high:0,cycle:0,zone:0,aim:1,music:true,fx:true,zoom:1,tag:'Пилот '+Math.floor(1000+Math.random()*8999),raid:null}}
 let p=fresh(),r=null,view='main',menu='',s={},net={lots:[],top:[]},rev=0,online=false
+// Recurring contract slots are independent of calendar days; epoch timestamps survive reload/offline time.
+function contractDef(k,j){
+ if(!Number.isInteger(k)||k<0||k>1||!Number.isInteger(j)||j<0||j>2)return null
+ return {goal:[5,2,8][j]*(k?5:1),minutes:(k?[240,360,480]:[20,30,40])[j],cash:k?8000:1500,tokens:k?5:1,label:['Устранить противников','Успешно эвакуироваться','Вывезти добычу'][j]}
+}
+function ensureContracts(now=Date.now()){
+ let changed=false
+ if(!Array.isArray(p.contracts)){
+  const d=Math.floor(now/86400000), legacy=p.daily||{}, periods=[d,-Math.floor((d+3)/7)]
+  p.contracts=range(2).map(k=>range(3).map(j=>{
+   const def=contractDef(k,j),old=Number(legacy[periods[k]]?.[j])||0
+   // A negative legacy sentinel means reward already paid, even if later raids incremented it.
+   return old<0?{progress:def.goal,readyAt:now+def.minutes*60000}:{progress:clamp(Math.floor(old),0,def.goal),readyAt:0}
+  }));changed=true
+ }
+ for(let k=0;k<2;k++){
+  if(!Array.isArray(p.contracts[k])){p.contracts[k]=[];changed=true}
+  for(let j=0;j<3;j++){
+   const def=contractDef(k,j),a=p.contracts[k][j]
+   if(!a||!Number.isFinite(a.progress)||!Number.isFinite(a.readyAt)){p.contracts[k][j]={progress:0,readyAt:0};changed=true;continue}
+   if(a.readyAt>0&&a.readyAt<=now){a.readyAt=0;a.progress=0;changed=true}
+  }
+ }
+ return changed
+}
+function recordContractProgress(values,now=Date.now()){
+ ensureContracts(now)
+ for(let k=0;k<2;k++)for(let j=0;j<3;j++){
+  const a=p.contracts[k][j],def=contractDef(k,j),gain=Number(values[j])||0
+  if(!a.readyAt&&gain>0)a.progress=Math.min(def.goal,a.progress+Math.floor(gain))
+ }
+}
+function claimContract(k,j,now=Date.now()){
+ const def=contractDef(k,j);if(!def)return false
+ ensureContracts(now);const a=p.contracts[k][j]
+ if(a.readyAt||a.progress<def.goal)return false
+ a.readyAt=now+def.minutes*60000;a.progress=def.goal;p.cash+=def.cash;p.tokens+=def.tokens
+ return true
+}
 function inc(a,i,n=1){a[i]=(a[i]||0)+n;if(a[i]<=0)delete a[i]}
 function receive(i,n=1){inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
 const hot=i=>p.hot.includes(i),perk=i=>r.mods.includes(i),combo=i=>perk(combos[i][0])&&perk(combos[i][1]),rank=i=>D[i]?.q??-1,charge=i=>[1,2,3,2][i%4],power=()=>4+Math.floor(p.level/5)+Math.min(3,p.cycle),used=()=>p.hot.reduce((v,i)=>v+charge(i),0)
@@ -768,7 +807,7 @@ function end(win,cause){
  if(a.log){p.high=Math.max(p.high,Math.min(9,a.z+1));p.tokens+=2;p.cash+=2500}
  }
  p.stats[0]++;p.stats[2]+=a.kills;p.stats[3]+=win?a.loot:0;p.stats[4]+=a.boss||0
- for(let id of [day(),-Math.floor((day()+3)/7)]){let v=p.daily[id]??=[0,0,0];v[0]+=a.kills;v[1]+=+win;v[2]+=win?a.loot:0}
+ recordContractProgress([a.kills,+win,win?a.loot:0])
  let xp=10+a.kills*18+a.loot*6+(win?60:0)+(a.log&&win?120:0)
  const gained=addPilotXP(xp)
  result=`<h1>${win?'Эвакуация завершена':'Сигнал потерян'}</h1>${maps[a.z]} · ${clock(a.t)} · ${cause}<h3>+${xp} опыта　 /　 Устранено ${a.kills}</h3>${gained?'<p>Новых очков изучения: +'+gained+'</p>':''}${win&&a.log?'<p>'+stories[a.z]+'</p>+2 жетона · +2 500 STR':''}<p>${win?'Доставлено':'Спасено в сейфе'} · ${kept.map(i=>D[i].name).join(', ')||'пусто'}</p>`
@@ -1190,6 +1229,30 @@ function containerPanel(){
  return `<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг</h3>`+(s.notice?'<p class="warn">'+s.notice+'</p>':'')+'<div class="loot-columns"><div><h3>Контейнер · '+ids(items).length+'/12</h3>'+(ids(items).length?list(items,'box'):'<p>Пусто. Можно оставить груз.</p>')+'</div><div><h3>Рюкзак</h3>'+(ids(r.bag).length?list(r.bag,'bag'):'<p>Пусто</p>')+'</div></div>'+details+P('close','Закрыть')
 }
 
+function contractCountdown(ms){
+ const seconds=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60
+ return [h,m,sec].map(n=>String(n).padStart(2,'0')).join(':')
+}
+function contractState(a,def){return a.readyAt?'cooldown':a.progress>=def.goal?'ready':'active'}
+function contractCard(k,j,now){
+ const a=p.contracts[k][j],def=contractDef(k,j),state=contractState(a,def),reward=def.tokens+' ⬡ и '+money(def.cash)+' STR'
+ return `<article class="contract-card" data-contract="${k}:${j}" data-state="${state}"><b>${def.label}</b><span>${a.progress}/${def.goal}</span><small>Награда: ${reward}</small>`+(state==='cooldown'?`<em>Контракт выполнен</em><small>Следующий через <time>${contractCountdown(a.readyAt-now)}</time></small>`:state==='ready'?`<em>Цель выполнена · награда доступна</em>${P('claim:'+k+':'+j,'Забрать награду')}`:`<small>В процессе</small><small>После награды: ожидание ${def.minutes<60?def.minutes+' мин':def.minutes/60+' ч'}</small>`)+`</article>`
+}
+function contractPanel(now=Date.now()){
+ ensureContracts(now)
+ return '<p>После получения награды новый контракт открывается по таймеру. Результаты рейдов во время ожидания не засчитываются.</p>'+range(2).map(k=>'<h2>'+['Обычные контракты','Сложные контракты'][k]+'</h2><div class="contract-grid">'+range(3).map(j=>contractCard(k,j,now)).join('')+'</div>').join('')
+}
+function refreshContractPanel(now=Date.now()){
+ if(menu!=='Контракты')return
+ ensureContracts(now)
+ // Only the countdown or an expired card changes; do not rebuild the UI under a pointer press.
+ for(let k=0;k<2;k++)for(let j=0;j<3;j++){
+  const el=$('[data-contract="'+k+':'+j+'"]');if(!el?.dataset)continue
+  const a=p.contracts[k][j],state=contractState(a,contractDef(k,j))
+  if(el.dataset.state!==state)el.outerHTML=contractCard(k,j,now)
+  else if(state==='cooldown'){const timer=el.querySelector('time');if(timer)timer.textContent=contractCountdown(a.readyAt-now)}
+ }
+}
 const stations=[['Контракты',15,22],['Верстак',23,51],['Биржа',50,24],['Склад',81,40],['Таланты',85,68],['Архив',54,85]]
 function drawUI(){
  keys={};stick={};mouse={};fire=false
@@ -1219,7 +1282,7 @@ function panel(){
  case 'Груз':return row(...parts.map((n,j)=>n+' '+r.hp[j]+'/'+maxhp[j]),'<em>Броня '+r.armor+'</em>')+`<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг · Сейф ${r.secure?.length||0}/${safe()}</h3>`+grid(ids(r.bag).map(j=>B('loot:'+j,item(j,'×'+r.bag[j]+' · '+sell(j)+' STR '+(r.secure?.includes(j)?'◆':'')),i===j?'sel':'')))+(d?detailCard(i)+row(B('secure','Сейф ◆','',!safe()||d.q===4),B('drop','Выбросить стопку')):'')+'<h3>Резонанс</h3>'+r.mods.map(j=>effects[j].join(' · ')).join('<br>')+'<p>'+combos.filter((a,j)=>combo(j)).map(a=>a.slice(2).join(' — ')).join('<br>')+'</p>'+P('close','Продолжить')
  case 'Таланты':return row('<div class="tile"><span>Очки изучения: <b>'+p.points+'</b><small>За каждый уровень +1 очко. До следующего: '+Math.max(0,p.level*100-p.xp)+' опыта.</small></span></div>','<div class="tile"><span>Энергия: <b>'+used()+' / '+power()+'</b><small>Свободно '+Math.max(0,power()-used())+' для включения изученных талантов.</small></span></div>')+'<p>Изучение расходует очко навсегда в текущем цикле. Включение и выключение бесплатны, но включённый талант занимает энергию. Каждые 5 уровней +1 к энергии.</p>'+['Движение','Оружие','Живучесть','Скрытность','Инженерия','Разведка'].map((n,k)=>'<em>'+n+'</em>'+grid(range(4).map(j=>{let a=k*4+j,known=p.known.includes(a),active=hot(a),need=charge(a),state=active?'Включён · Выключить':known?(used()+need<=power()?'Изучен · Включить':'Изучен · Не хватает энергии'):(p.points>0?'Не изучен · Изучить за 1 очко':'Не изучен · Нужно 1 очко');return B('skill:'+a,'<span>'+skills[a]+'<small>'+state+' · '+need+' эн.</small></span>',active?'sel':'')}))).join('')
  case 'Архив':return '<h2>Хроника тишины　'+p.logs.filter(j=>j<246).length+' / 10</h2>'+maps.map((m,j)=>'<p><b>'+m+'</b>　'+(p.logs.includes(236+j)?stories[j]:'Нет записи')+'</p>').join('')+openBtn('Каталог','Справочник · 250 предметов')
- case 'Контракты':return [day(),-Math.floor((day()+3)/7)].map((a,k)=>'<h2>'+['Сутки','Неделя'][k]+'</h2>'+grid([5,2,8].map((n,j)=>{let v=p.daily[a]?.[j]||0,m=n*(k?5:1);return B('claim:'+k+':'+j,['Устранить','Вернуться','Вывезти'][j]+' '+Math.min(m,v)+'/'+m+' · '+(v<0?'Получено':k?'5 ⬡ и 8 000':'1 ⬡ и 1 500'),'',v<m)}))).join('')
+ case 'Контракты':return contractPanel()
  case 'Верстак':return `<h3>Мастерская ${p.work} / 5</h3>Схемы изучаются при доставке. Один заказ занимает 20 секунд. Очередь равна уровню мастерской.<p>${p.jobs.map(a=>D[a.i].name+' · '+Math.max(0,Math.ceil((a.at-Date.now())/1000))+' с').join(' / ')}</p>`+row(B('upgrade','Улучшить · 2 ⬡','',p.work>=5||p.tokens<2),B('refresh','Обновить'),openBtn('Биржа'))+grid(recipes.map((j,n)=>B('make:'+n,item(j,'Провод ×1 · Лом ×2'+(n>2?' · Схема '+(n-2):'')),'',!ready(n))))
  case 'Склад':case 'Биржа':case 'Каталог':return inventory()
  }
@@ -1271,7 +1334,7 @@ function click(cmd){
  case 'loot':s.id=j;break
  case 'secure':r.secure??=[];if(r.secure.includes(i))r.secure=r.secure.filter(x=>x!==i);else if(r.secure.length<safe())r.secure.push(i);else tell('Сейф полон');break
  case 'drop':delete r.bag[i];r.secure=r.secure?.filter(x=>x!==i);s={};break
- case 'claim':{let id=j?-Math.floor((day()+3)/7):day();if(p.daily[id][v]>0){p.daily[id][v]=-1000000;p.cash+=j?8000:1500;p.tokens+=j?5:1}break}
+ case 'claim':if(menu==='Контракты'&&claimContract(j,+v))tell('Награда получена');break
  case 'make':if(ready(j)){inc(p.stock,142,-1);inc(p.stock,157,-2);p.jobs.push({i:recipes[j],at:Math.max(Date.now(),p.jobs.at(-1)?.at||0)+20000})}break
  case 'upgrade':if(p.tokens>=2){p.tokens-=2;p.work++}break
  case 'off':if(p.gear[b]!=null){receive(p.gear[b]);delete p.gear[b]}break
@@ -1444,15 +1507,16 @@ async function start(){
  if(data){online=true;net=data;if(net.data){rev=net.data.rev;p=JSON.parse(net.data.body)}}
  else if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
  else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
- recoverTalentPoints();
+ recoverTalentPoints();ensureContracts();
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
  inputs();drawUI();save();watchForUpdate()
- let last=performance.now(),ts=0
+ let last=performance.now(),ts=0,contractTick=0
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
  if(r&&view==='raid'&&!menu&&t-ts>10000){save();ts=t}
+ if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
  paint(t/1000);requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
