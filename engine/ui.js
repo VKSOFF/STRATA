@@ -108,19 +108,52 @@ function healingPanel(){
  }
  return '<div class="healing-panel"><h3>Запас лечения</h3><div class="healing-columns"><section><b>Аптечки '+(r.med||0)+'/3</b><div class="grid">'+entries('med')+'</div>'+P('heal-now','Лечить · H',!canHeal())+'</section><section><b>Реаниматоры '+(r.revive||0)+'/1</b><div class="grid">'+entries('revive')+'</div><small>Срабатывает автоматически при смертельном уроне.</small></section></div><small>Запас не занимает слоты рюкзака. Излишки лекарств можно переложить из рюкзака, когда освободится место.</small></div>'
 }
-let quickMenu=''
+let quickMenu='',pausedRaidUI=null
+function resumeRaidChoices(){
+ if(view!=='raid'||!r||menu||quickMenu)return
+ if(r.options?.length){menu='Резонанс';s={}}else gain(0)
+}
+function resumePause(){
+ const previous=pausedRaidUI;pausedRaidUI=null
+ menu=previous?.menu||'';s=previous?.state||{};quickMenu=previous?.quick||''
+ resumeRaidChoices()
+}
+function closeQuickMenu(){quickMenu='';resumeRaidChoices();drawUI()}
 function setQuickMenu(kind){
  if(view!=='raid'||!r||menu)return false
- quickMenu=quickMenu===kind?'':kind;keys={};stick={};mouse={};fire=false;drawUI();return true
+ if(quickMenu===kind){closeQuickMenu();return true}
+ quickMenu=kind;keys={};stick={};mouse={};fire=false;drawUI();return true
 }
 function quickButtons(){
  return B('quick:weapon','Оружие · '+(r?weapon().name:'Кулаки'),'quick-trigger')
 }
+// The camera tracks the pilot's feet at canvas centre; the sprite is drawn
+// upright (inverse ground tilt), so its body centre uses aimHeight unscaled by tilt.
+function quickOrigin(){
+ const rect=cv?.getBoundingClientRect?.()
+ if(!rect?.width||!rect.height||!cv.width||!cv.height)return null
+ const tilt=groundTilt(),zoom=WORLD_ZOOM
+ const cameraX=(r?.x||0)-cv.width/(2*zoom),cameraY=(r?.y||0)-cv.height/(2*zoom*tilt)
+ const x=((r?.x||0)-cameraX)*zoom,y=((r?.y||0)-cameraY)*zoom*tilt-aimHeight()*zoom
+ return {x:rect.left+x*rect.width/cv.width,y:rect.top+y*rect.height/cv.height}
+}
+function quickSlots(){
+ return quickMenu==='weapon'?weaponOptions():medicalOptions().map((v,j)=>B('med-choice:'+v.id,'<small>'+(j+1)+' · Запас ×'+v.count+'</small><span>'+medicineName(v.id)+'</span>',selectedMedicine()===v.id?'sel':''))
+}
 function quickPanel(){
  if(!quickMenu||menu)return ''
- return '<div class="quick-menu"><div class="quick-title"><b>'+(quickMenu==='weapon'?'Выбор оружия':'Выбор лечения')+'</b>'+B('quick-close','✕')+'</div><div class="quick-options">'+
- (quickMenu==='weapon'?weaponButtons():medicalOptions().map(v=>B('med-choice:'+v.id,medicineName(v.id)+' · '+v.count,selectedMedicine()===v.id?'sel':'')).join('')||'<small>Нет аптечек в запасе.</small>')+
- '</div><small>'+(quickMenu==='weapon'?'Выбери с чем идти · 1/2/3':'Выбранная аптечка применяется, только если есть ранение.')+'</small></div>'
+ const options=quickSlots(),origin=quickOrigin(),heading=quickMenu==='weapon'?'Выбор оружия':'Выбор лечения'
+ const angles=options.length===1?[-90]:options.length===2?[180,0]:options.map((_,j)=>-90+j*360/options.length)
+ const cards=options.map((card,j)=>{
+  const a=angles[j]*Math.PI/180
+  return `<div class="radial-slot" style="left:${50+50*Math.cos(a)}%;top:${50+50*Math.sin(a)}%">${card}</div>`
+ }).join('')
+ return `<div class="quick-menu radial-menu" role="group" aria-label="${heading}" style="${origin?'left:'+origin.x+'px;top:'+origin.y+'px':''}"><div class="radial-ring"></div>${cards||'<div class="radial-empty">Нет аптечек в запасе.</div>'}<div class="radial-footer"><small>${heading} · ${quickMenu==='weapon'?'1–3':'выбери аптечку'}</small>${B('quick-close','Закрыть · Tab')}</div></div>`
+}
+function refreshQuickPosition(){
+ if(!quickMenu)return
+ const el=$('.radial-menu'),origin=quickOrigin()
+ if(el?.style&&origin){el.style.left=origin.x+'px';el.style.top=origin.y+'px'}
 }
 function raidEquipActions(i){
  if(i<0||i>=45||!D[i])return ''
@@ -131,13 +164,14 @@ function raidWeaponComparison(i){
  const candidate=gun(i,r.g),compare=slot=>{const old=gun(r.g[slot],r.g);return '<small>'+slots[slot]+': '+old.name+' · урон '+old.dmg+' → '+candidate.dmg+' · магазин '+old.clip+' → '+candidate.clip+'</small>'}
  return '<div class="raid-compare">'+compare('gun')+compare('alt')+((menu==='Груз'||s.side==='bag')&&r.secure?.includes(i)?'<small class="warn">Экипированное оружие не защищено сейфом.</small>':'')+'</div>'
 }
-function weaponButtons(){
+function weaponOptions(){
  const active=activeWeaponSlot()
  return ['gun','alt','fists'].map((k,j)=>{
   const id=r?.g?.[k],empty=k!=='fists'&&id==null
   return B('KeyWeapon:'+k,'<small>'+['1 · Основное','2 · Запасное','3 · Кулаки'][j]+'</small><span>'+(k==='fists'?'Кулаки':empty?'Пусто':D[id].name+(gun(id,r.g).clip?' · '+(r.mag[id]||0)+' / '+(r.ammo[id]||0):''))+'</span>',active===k?'weapon-slot sel':'weapon-slot',empty)
- }).join('')
+ })
 }
+function weaponButtons(){return weaponOptions().join('')}
 function refreshWeaponHUD(){
  if(view!=='raid'||!r)return
  const hud=$('.weapon-switch')
@@ -158,23 +192,23 @@ function refreshHealingHUD(){
   if(reserve&&reserve.textContent!==label)reserve.textContent=label
  }
 }
-function containerSelection(items){
- return (s.selected||[]).filter(i=>items[i]>0)
+function containerSelection(items,part='box'){
+ return ((part==='box'?s.selected:s.selectedBag)||[]).filter(i=>items[i]>0)
 }
 function containerActions(items){
- const selected=containerSelection(items)
- return P('take-box:selected','Забрать'+(selected.length?' · '+selected.length:''),!selected.length)+B('take-box:all','Взять всё','',!ids(items).length)
+ const selected=containerSelection(items),bag=containerSelection(r.bag,'bag')
+ return P('take-box:selected','Забрать'+(selected.length?' · '+selected.length:''),!selected.length)+B('take-box:all','Взять всё','',!ids(items).length)+B('leave-box:selected','Оставить выбранное'+(bag.length?' · '+bag.length:''),'',!bag.length)
 }
 function containerDetails(items){
  const i=s.id,side=s.side,quantity=side==='box'?items[i]:r.bag[i]
- if(!quantity||!D[i])return '<p>Выбери предмет. Двойной щелчок по луту забирает стопку.</p>'
+ if(!quantity||!D[i])return '<p>Выбери предмет. Двойной щелчок переносит стопку между контейнером и рюкзаком.</p>'
  const actions=side==='box'?B('transfer:take:1','Забрать ×1')+(i<45&&r.g.gun==null&&r.g.alt==null?B('transfer:quick:1','В руки'):''):B('transfer:put:1','Оставить ×1')+B('transfer:put:'+quantity,'Оставить стопку','',quantity===1)
  return detailCard(i)+raidWeaponComparison(i)+row(actions+raidEquipActions(i))
 }
 function containerPanel(){
  const a=openBox();if(!a)return P('close','Закрыть')
- const items=boxItems(a),selected=containerSelection(items),count=ids(r.bag).length,capacity=cap(r.g)
- const list=(obj,part)=>ids(obj).map(j=>B('inspect:'+part+':'+j,item(j,'×'+obj[j]+' · '+(D[j].kg*obj[j]).toFixed(1)+' кг'),(part==='box'?selected.includes(j):s.side===part&&s.id===j)?'sel':'').replace('<button ','<button aria-pressed="'+(part==='box'?selected.includes(j):s.side===part&&s.id===j)+'" '))
+ const items=boxItems(a),selected=containerSelection(items),selectedBag=containerSelection(r.bag,'bag'),count=ids(r.bag).length,capacity=cap(r.g)
+ const list=(obj,part)=>ids(obj).map(j=>B('inspect:'+part+':'+j,item(j,'×'+obj[j]+' · '+(D[j].kg*obj[j]).toFixed(1)+' кг'),(part==='box'?selected.includes(j):selectedBag.includes(j))?'sel':'').replace('<button ','<button aria-pressed="'+(part==='box'?selected.includes(j):selectedBag.includes(j))+'" '))
  const empty=Array.from({length:Math.max(0,capacity-count)},()=>'<div class="loot-slot-empty" aria-label="Свободный слот">·</div>').join('')
  const tally=count+'/'+capacity+' слотов · '+weight().toFixed(1)+'/'+kg(r.g)+' кг'
  const reserve='✚ '+(r.med||0)+'/'+healingCap('med')+' · ◉ '+(r.revive||0)+'/'+healingCap('revive')
@@ -188,19 +222,18 @@ function chooseContainer(part,i){
  const a=openBox();if(!reachableBox(a))return
  const items=boxItems(a)
  if(!(part==='box'?items[i]:part==='bag'&&r.bag[i]))return
- if(part==='box'){
-  let selected=containerSelection(items)
-  s.selected=selected.includes(i)?selected.filter(v=>v!==i):[...selected,i]
- }
+ const property=part==='box'?'selected':'selectedBag'
+ const selection=containerSelection(part==='box'?items:r.bag,part)
+ s[property]=selection.includes(i)?selection.filter(v=>v!==i):[...selection,i]
  s.side=part;s.id=i;s.notice=''
  const actions=$('.loot-actions'),detail=$('.loot-inspect'),notice=$('.loot-notice')
  if(actions)actions.innerHTML=containerActions(items)
  if(detail)detail.innerHTML=containerDetails(items)
  if(notice)notice.textContent=''
- const selected=containerSelection(items)
+ const selected=containerSelection(items),selectedBag=containerSelection(r.bag,'bag')
  document.querySelectorAll?.('.loot-list button[data-a]').forEach(button=>{
   const [,side,id]=button.dataset.a.split(':')
-  const active=side==='box'?selected.includes(+id):s.side===side&&s.id===+id
+  const active=side==='box'?selected.includes(+id):selectedBag.includes(+id)
   button.classList.toggle('sel',active);button.setAttribute('aria-pressed',String(active))
  })
 }
@@ -238,7 +271,7 @@ function drawUI(){
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
  let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
- if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
+ if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
 function audioSettings(){
@@ -257,7 +290,7 @@ function panel(){
  <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
- case 'Пауза':return row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
+ case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
  case 'Итоги':return result+P('close','На корабль')
  case 'Высадка':return `<h3>Сектор ${p.zone+1}　 /　 ${maps[p.zone]}　 ·　 ${bossNames[p.zone%4]}</h3>`+grid(maps.map((m,j)=>B('zone:'+j,(j>p.high?'▣ ':'')+(j+1)+' · '+m,j===p.zone?'sel':'',j>p.high)))+`<p>Доставь сигнал для доступа к следующему сектору. До бури 16 минут. Больше времени на поверхности — больше патрулей.</p>`+row(openBtn('Склад','Комплект'),openBtn('Таланты'),'<b>'+(D[g.gun]?.name||'Кулаки')+'</b> · '+cap(g)+' сл. / '+kg(g)+' кг · Сейф '+(rank(g.safe)+1))+grid([B('go:0','Налегке<small>Кулаки · 4 слота · 5 кг</small>'),B('go:1','Бесплатный<small>Пистолет · аптечка · без сейфа</small>'),P('go:2','Своя экипировка ›')])
  case 'Резонанс':return '<h2>Выбери усиление до конца рейда</h2>'+grid(r.options.map(j=>{let link=combos.find(([x,y])=>j===x&&perk(y)||j===y&&perk(x));return B('mod:'+j,'<span><b>'+effects[j][0]+'</b><p>'+effects[j][1]+'</p>'+(link?'<em>◆ '+link[2]+' · '+link[3]+'</em>':'')+'</span>')}))+B('reroll','Другие варианты · '+r.retry,'',!r.retry)
@@ -300,10 +333,10 @@ function devicePanel(){
 }
 function click(cmd){
  let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0,detailPos=$('.inspector')?.scrollTop||0
- if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu){quickMenu='';drawUI()}}return}
+ if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu)closeQuickMenu()}return}
  if(a==='quick')return setQuickMenu(b)
- if(a==='quick-close'){quickMenu='';drawUI();return}
- if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);quickMenu='';drawUI()}return}
+ if(a==='quick-close'){closeQuickMenu();return}
+ if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);closeQuickMenu()}return}
 
  if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
  if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
@@ -316,10 +349,10 @@ function click(cmd){
  finish()
  switch(a){
  case 'play':view=r?'raid':'ship';menu=r?.options?'Резонанс':'';break
- case 'main':view='main';menu='';break
- case 'open':quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
- case 'pause':quickMenu='';menu='Пауза';s={};break
- case 'close':{const wasLoot=menu==='Контейнер';menu='';s={};if(wasLoot&&r)gain(0);break}
+ case 'main':view='main';menu='';pausedRaidUI=null;quickMenu='';break
+ case 'open':if(menu==='Пауза')pausedRaidUI=null;quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
+ case 'pause':if(view==='raid'&&r&&menu!=='Пауза'){pausedRaidUI={menu,state:s,quick:quickMenu};quickMenu='';menu='Пауза';s={}}break
+ case 'close':if(menu==='Пауза')resumePause();else {menu='';s={};resumeRaidChoices()}break
  case 'fail':if(s.fail)return end(false,'Пилот оставил груз');s.fail=true;break
  case 'reset':if(s.reset&&p.logs.includes(245)){let cycle=p.cycle+1,tag=p.tag;p={...fresh(),cycle,tag};s={}}else s.reset=true;break
  case 'pad':p[a]=!p[a];break
@@ -329,13 +362,19 @@ function click(cmd){
  case 'zone':p.zone=j;break
  case 'go':return launch(j)
  case 'skill':tell(changeTalent(j));break
- case 'mod':r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};break
- case 'reroll':if(r.retry){r.retry--;offer()}return
+ case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
+ case 'reroll':if(menu==='Резонанс'&&r?.retry){r.retry--;offer(true);save()}return
  case 'take-box':if(menu==='Контейнер'){
   const box=openBox();if(!reachableBox(box))break
   const items=boxItems(box),chosen=b==='all'?ids(items):b==='item'?[+v]:containerSelection(items)
   const result=takeFromBox(chosen)
   if(menu==='Контейнер'){s.selected=containerSelection(items);s.notice=result.notice;if(s.side==='box'&&!items[s.id])delete s.id}
+ }break
+ case 'leave-box':if(menu==='Контейнер'){
+  const box=openBox();if(!reachableBox(box))break
+  const chosen=b==='item'?[+v]:containerSelection(r.bag,'bag')
+  const result=leaveToBox(chosen);s.selectedBag=containerSelection(r.bag,'bag');s.notice=result.notice
+  if(s.side==='bag'&&!r.bag[s.id])delete s.id
  }break
  case 'transfer':if(menu==='Контейнер'){const error=transferBox(s.id,+v,b!=='put',b==='quick');if(error){s.notice=error;tell(error)}else if(menu==='Контейнер'){s.notice='';if(!(s.side==='box'?r.boxes[s.box].items[s.id]:r.bag[s.id]))delete s.id}}break
  case 'salvage':if(view!=='raid'&&p.stock[i]&&salvage(i)){const out=salvage(i);if(!storageAllows([[i,-1],...ids(out).map(j=>[j,out[j]])])){storageWarning();break}inc(p.stock,i,-1);ids(out).forEach(j=>receive(j,out[j]));tell('Разобрано: '+D[i].name)}break

@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.11","build":"5ce4a5a95ca80edfe2b3"};
+window.STRATA_BUILD={"version":"0.9.12","build":"df4fcd832880a1e6c1f9"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -781,6 +781,7 @@ function terrain(){
    if(x<85||y<85||x>W-85||y>H-85||goals.some(a=>dist(a,{x,y})<Math.max(a===home||a===secret?195:96,w*.85)))return
    if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+96&&Math.abs(y-b.y)<b.h/2+116))return
    if(riverDepth(x,y,r.z)||bridgeAt(x,y,r.z))return
+   if(footprints[k]&&r.z<6&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
    scene.push({x,y,k,w})
   }
   for(let i=0;i<1040;i++){
@@ -796,7 +797,7 @@ function terrain(){
 }
 function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
- const e={id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1};r.foes.push(e);if(sceneWorld===r)clearSpawn(e)
+ const e={id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1,deck:0};r.foes.push(e);if(sceneWorld===r)clearSpawn(e)
 }
 const lootPools=range(4).map(q=>activeItems.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
 function containerLoot(k,first,rng=Math.random,extra=true){
@@ -929,7 +930,7 @@ function returnHealing(field,fallback,starter){
 }
 
 const openBox=()=>r?.boxes[s.box]
-const reachableBox=a=>a&&a.k!==15&&dist(r,a)<83&&(typeof wallBetween!=='function'||!wallBetween(r.x,r.y,a.x,a.y))
+const reachableBox=a=>a&&a.k!==15&&dist(r,a)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&(typeof wallBetween!=='function'||!wallBetween(r.x,r.y,a.x,a.y))
 function transferBox(i,n,intoBag=true,quick=false,defer=null){
  const a=openBox(),d=D[i];if(!reachableBox(a)||!d)return 'Контейнер вне доступа'
  const items=boxItems(a),from=intoBag?items:r.bag,to=intoBag?r.bag:items
@@ -986,11 +987,25 @@ function takeFromBox(chosen){
  if(batch.xp)gain(batch.xp)
  return {moved,notice:remaining?(moved?'Забрано: '+moved+' · Осталось: '+remaining+' (не поместилось)':'Не поместилось: '+blocked):moved?'Забрано: '+moved:''}
 }
+function leaveToBox(chosen){
+ const a=openBox();if(!reachableBox(a))return {moved:0,notice:'Контейнер вне доступа'}
+ const items=boxItems(a)
+ let moved=0,remaining=0
+ for(const i of new Set(chosen)){
+  const count=r.bag[i]||0
+  if(!count)continue
+  const room=(items[i]||ids(items).length<12)?Math.max(0,250-(items[i]||0)):0
+  const n=Math.min(count,room)
+  const sent=n&&!transferBox(i,n,false)?n:0
+  moved+=sent;remaining+=count-sent
+ }
+ return {moved,notice:remaining?(moved?'Оставлено: '+moved+' · Осталось: '+remaining+' (нет места в контейнере)':'В контейнере не хватает места'):moved?'Оставлено: '+moved:''}
+}
 function launch(mode){
- quickMenu=''
+ quickMenu='';pausedRaidUI=null
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,world:3,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world:3,deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
  if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
@@ -1031,9 +1046,9 @@ function cycleWeapon(){
  const available=['gun','alt','fists'].filter(k=>k==='fists'||r.g[k]!=null)
  selectWeapon(available[(available.indexOf(activeWeaponSlot())+1)%available.length])
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
- quickMenu=''
+ quickMenu='';pausedRaidUI=null
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i]){const n=win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity),loans=(a.weaponRecords?.[i]||[]).filter(v=>v.loan).length;if(n>loans)receive(i,n-loans)}
  if(win){
@@ -1052,14 +1067,14 @@ function end(win,cause){
 }
 function gain(n=1){
  r.xp+=n
- if(menu!=='Контейнер'&&r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
+ if(r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
 }
-function offer(){
+function offer(show=!menu&&!quickMenu){
  let pool=range(30).filter(i=>!perk(i)),list=[]
  let pair=combos.find(([x,y])=>perk(x)!==perk(y))
  if(pair&&Math.random()<.75)list.push(perk(pair[0])?pair[1]:pair[0])
  while(list.length<Math.min(3,pool.length))list.push(pick(pool.filter(i=>!list.includes(i))))
- r.options=list;menu='Резонанс';drawUI()
+ r.options=list;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
 }
 function interact(){
  if(!r||menu)return
@@ -1085,7 +1100,7 @@ function damage(n){
 function restore(n){r.hp=r.hp.map((x,i)=>Math.min(maxhp[i],x+n));if(combo(6))r.armor+=n}
 function blast(a,d,n){
  d*=perk(24)?1.45:1;fx.push({...a,rad:d,life:.27});beep(104,.15)
- for(let e of r.foes)if(e.hp>0&&dist(e,a)<d&&!solidBetween(a.x,a.y,e.x,e.y,0))strike(e,n,false)
+ for(let e of r.foes)if(e.hp>0&&dist(e,a)<d&&bridgePlaneClear(a,e)&&!solidBetween(a.x,a.y,e.x,e.y,0))strike(e,n,false)
 }
 function strike(e,n,bullet){
  if(e.hp<=0)return
@@ -1097,7 +1112,7 @@ function strike(e,n,bullet){
  e.mark=r.t+1.6;e.hp-=n;e.t=6;e.flash=.1;fx.push({x:e.x,y:e.y-50,text:n,life:.48})
  if(e.hp<=0){
  r.kills++;if(perk(2))r.armor+=8;if(perk(4))r.fast=4;if(perk(8)&&weapon().clip)r.ammo[weaponId()]+=6
- if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true});tell('Охранник уничтожен · трофей в капсуле')}
+ if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true,deck:deckOf(e)});tell('Охранник уничтожен · трофей в капсуле')}
  if(perk(7))blast(e,122,combo(4)?125:62)
  gain(e.k>=4?5:1)
  }
@@ -1117,7 +1132,7 @@ function aim(){
  let e=target();return e?angle(r,e):r.face===1?0:Math.PI;
 }
 function shot(a,dir,n,enemy=false,speed=720){
- r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86})
+ r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86,deck:deckOf(a)})
 }
 function shoot(){
  let a=weapon(),i=weaponId()
@@ -1132,7 +1147,7 @@ function shoot(){
  r.mag[i]--;let count=(a.i===3?5:1)+(perk(5)?combo(3)?2:1:0)+(perk(27)&&r.num%5===0?2:0)
  for(let j=0;j<count;j++){shot(r,dir+(j-(count-1)/2)*(r.g.m3!=null?.032:.065)+(Math.random()-.5)*(r.g.m7!=null?0:r.hp[4]?.022:.2),n);Object.assign(r.shots.at(-1),{type,boost:r.boost&&combo(0)})}
  r.noise=hot(14)||r.g.m2!=null?.08:1;shotFX(false,0,a.i,r.g.m2!=null)
- }else{for(let e of r.foes)if(dist(e,r)<90&&!solidBetween(r.x,r.y,e.x,e.y,0))strike(e,n,true);beep(220)}
+ }else{for(let e of r.foes)if(dist(e,r)<90&&bridgePlaneClear(r,e)&&!solidBetween(r.x,r.y,e.x,e.y,0))strike(e,n,true);beep(220)}
  r.boost=false;r.flash=a.clip?.095:0
 }
 
@@ -1193,8 +1208,8 @@ function worldPenetration(x,y,radius=8){
  }
  for(const a of r?.boxes||[]){
   if(a.k===15||Math.abs(x-a.x)>36||Math.abs(y-a.y)>28)continue
-  const rx=(expandedWorld()?19:16)+radius,ry=(expandedWorld()?12:10)+radius
-  depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+4)/ry))*Math.min(rx,ry))
+  const size=ordinaryBoxWidth(),rx=size*19/54+radius,ry=size*12/54+radius
+  depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+size*4/54)/ry))*Math.min(rx,ry))
  }
  return depth
 }
@@ -1225,21 +1240,39 @@ function cabinPenetration(x,y){
  const rail=y>382&&x<439?Math.min(y-382,439-x):0
  return Math.max(desk,reactor,rail)
 }
+function bridgeStep(o,x,y){
+ const deck=deckOf(o)
+ if(deck){
+  const before=Math.abs(o.y-deck),after=Math.abs(y-deck)
+  // Rails: a legacy actor on the old edge can move inward or along it, never out sideways.
+  if(after>Math.max(bridgeLane,before)+1e-6)return -1
+  return Math.abs(x-riverX(deck))<=bridgeHalf?deck:0
+ }
+ const id=bridgeId(x,y,r.z)
+ // The ramps can only be entered by walking horizontally through either land end.
+ if(id&&Math.abs(y-id)<=bridgeLane&&Math.abs(o.y-id)<=bridgeLane&&
+    Math.abs(o.x-riverX(id))>bridgeHalf&&!riverDepth(o.x,o.y,r.z))return id
+ return 0
+}
 function walkSolid(o,dx,dy,raid){
  const bounds=raid?[40,W-40,40,H-40]:[265,655,255,394],pen=raid?worldPenetration:cabinPenetration
  // Substeps prevent high-speed rolls or a long frame from tunnelling.
  const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3));dx/=n;dy/=n
+ function advance(x,y,depth){
+  const deck=raid?bridgeStep(o,x,y):0
+  if(deck<0||pen(x,y)>Math.max(1e-6,depth-1e-6))return false
+  o.x=x;o.y=y;if(raid)o.deck=deck;return true
+ }
  for(let i=0;i<n;i++){
   const depth=pen(o.x,o.y),x=clamp(o.x+dx,bounds[0],bounds[1]),y=clamp(o.y+dy,bounds[2],bounds[3])
   // Existing saved positions inside a newly solid prop can move out, never deeper in.
-  if(pen(x,y)<=Math.max(1e-6,depth-1e-6)){o.x=x;o.y=y;continue}
-  if(pen(x,o.y)<=Math.max(1e-6,depth-1e-6))o.x=x
-  const next=pen(o.x,o.y)
-  if(pen(o.x,y)<=Math.max(1e-6,next-1e-6))o.y=y
+  if(advance(x,y,depth))continue
+  advance(x,o.y,depth)
+  advance(o.x,y,pen(o.x,o.y))
  }
 }
 // Nearby pathfinding uses a small grid only while obstructed; no route data is saved.
-const foeRoutes=new WeakMap();let nextRouteAt=0
+const foeRoutes=new WeakMap(),bridgeDescents=new WeakMap();let nextRouteAt=0
 function routeAround(e,target){
  const step=22,limit=280,originX=e.x,originY=e.y
  const tx=Math.round((target.x-originX)/step),ty=Math.round((target.y-originY)/step)
@@ -1281,21 +1314,22 @@ function steerFoe(e,target,travel){
   foeRoutes.set(e,{target:{x:target.x,y:target.y},until:r.t+1.1,points:routeAround(e,target)})
  }
 }
-function move(dt){
- let x=(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0),y=(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0),l=Math.hypot(x,y),o=r||hero
+function move(dt,controls=true){
+ let x=controls?(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0):0,y=controls?(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0):0,l=Math.hypot(x,y),o=r||hero
  o.moving=l>.12;if(x&&o.moving)o.face=x>0?1:-1
  let speed=166,stepMode='walk',run=false
  if(r){
- r.low=keys.KeyC;r.swim=!!riverDepth(r.x,r.y,r.z)
+ if(controls)r.low=keys.KeyC;r.swim=!!actorDepth(r)
  run=!!(keys.ShiftLeft&&r.st>1&&o.moving&&!r.low&&!r.roll&&!r.jump)
  stepMode=r.roll||r.jump?null:r.swim?'swim':r.low?'crouch':run?'sprint':'walk'
  speed=(r.roll?510:r.low?85:run?228*(hot(0)?1.18:1):152)*(expandedWorld()?.64:1)*(r.fast?1.4:1)*(perk(17)?1.3:1)*(r.swim&&!r.jump?.54:1)*(r.hp[5]&&r.hp[6]?1:.64)
- if(r.roll&&!o.moving){x=r.face;l=1}
+ if(controls&&r.roll&&!o.moving){x=r.face;l=1}
  }
  const px=o.x,py=o.y;walkSolid(o,x/Math.max(1,l)*speed*dt,y/Math.max(1,l)*speed*dt,!!r)
  const moved=Math.hypot(o.x-px,o.y-py)
  o.moving=moved>1e-5
  if(r){
+  r.swim=!!actorDepth(r);if(stepMode&&r.swim)stepMode='swim';else if(stepMode==='swim')stepMode=run?'sprint':r.low?'crouch':'walk'
   const effort=run&&speed*dt>0?clamp(moved/(speed*dt),0,1):0
   r.st=clamp(r.st+dt*(16-34*effort),0,strength())
  }
@@ -1303,10 +1337,10 @@ function move(dt){
 }
 function tick(dt){
  const looting=view==='raid'&&menu==='Контейнер'
- if((menu&&!looting)||view==='main')return
- move(dt);if(!r)return
+ if(view==='main'||menu==='Пауза'||view!=='raid'&&menu)return
+ move(dt,!menu&&!quickMenu);if(!r)return
  discoverCrates()
- if(looting&&!reachableBox(openBox())){menu='';s={};gain(0);drawUI();tell('Контейнер вне доступа')}
+ if(looting&&!reachableBox(openBox())){menu='';s={};resumeRaidChoices();drawUI();tell('Контейнер вне доступа')}
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
  for(let k of ['cd','flash','hit','roll','jump','cool','noise','fast','hide'])r[k]=Math.max(0,(r[k]||0)-dt)
@@ -1323,23 +1357,36 @@ function tick(dt){
  let n=Math.min(weapon().clip-r.mag[i],r.ammo[i]);r.mag[i]+=n;r.ammo[i]-=n;beep(432)
  if(perk(9))r.foes.forEach(e=>{if(dist(e,r)<180){e.stun=r.t+2;if(combo(5))strike(e,50,false)}})
  }
- if(!looting&&!quickMenu&&(fire||keys.KeyJ))shoot()
+ if(!menu&&!quickMenu&&(fire||keys.KeyJ))shoot()
  if(weapon().clip&&!r.mag[i]&&!r.cd&&p.auto!==false)reload()
  for(let e of r.foes){
  if(e.hp<=0)continue
  e.cd-=dt;e.t-=dt;e.flash=(e.flash||0)-dt
  if(e.burn>r.t)strike(e,16*dt,false)
- if(e.stun>r.t)continue
+ if(e.stun>r.t){e.moving=false;continue}
  let d=dist(e,r),a=angle(e,r),boss=e.k>=4,melee=[0,3,4,6].includes(e.k)
  if(d<((r.low?123:hot(12)?198:262)*(sun()<0&&hot(13)?.65:1)+r.noise*275+(boss?100:0)))e.t=4
  if(boss&&e.phase<2&&e.hp<e.max*(.72-e.phase*.34)){e.phase++;spawn(e.x+75,e.y,0);spawn(e.x-60,e.y,1)}
  const ex=e.x,ey=e.y
- if(r.hide||e.t<0){if(boss){walkSolid(e,dt*39*Math.cos(r.t*.4),0,true);trackFootstep(e,ex,ey,'walk',true)}continue}
+ if(r.hide||e.t<0){if(boss)walkSolid(e,dt*39*Math.cos(r.t*.4)*(actorDepth(e)?.54:1),0,true);e.moving=Math.hypot(e.x-ex,e.y-ey)>1e-5;trackFootstep(e,ex,ey,actorDepth(e)?'swim':'walk',true);continue}
  e.face=Math.cos(a)>0?1:-1
- let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)
- if(d>(melee?39:170)||solidBetween(e.x,e.y,r.x,r.y,0))steerFoe(e,r,speed*dt)
- trackFootstep(e,ex,ey,'walk',true)
- if(e.cd<=0&&d<(melee?53:370)&&!solidBetween(e.x,e.y,r.x,r.y,0)){
+ let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)*(actorDepth(e)?.54:1)
+ let goal=r
+ const currentDeck=deckOf(e),targetDeck=deckOf(r),span=currentDeck||targetDeck
+ if(span&&currentDeck!==targetDeck){
+  const center=riverX(span),side=e.x<center?-1:1,edge=center+side*(bridgeHalf+22)
+  if(currentDeck&&!targetDeck)bridgeDescents.set(e,{span,edge,y:span+(r.y<span?-1:1)*75})
+  if(currentDeck||Math.abs(e.x-center)<bridgeHalf+8)goal={x:edge,y:span}
+ }
+ const descent=bridgeDescents.get(e)
+ if(descent&&!currentDeck){
+  if(Math.abs(e.y-descent.span)<66)goal={x:descent.edge,y:descent.y}
+  else bridgeDescents.delete(e)
+ }
+ if(d>(melee?39:170)||goal!==r||solidBetween(e.x,e.y,r.x,r.y,0))steerFoe(e,goal,speed*dt)
+ e.moving=Math.hypot(e.x-ex,e.y-ey)>1e-5
+ trackFootstep(e,ex,ey,actorDepth(e)?'swim':'walk',true)
+ if(e.cd<=0&&d<(melee?53:370)&&bridgePlaneClear(e,r)&&!solidBetween(e.x,e.y,r.x,r.y,0)){
  e.cd=(boss?1.45:melee?1.05:1.9)-e.phase*.17
  if(melee)damage(boss?23:10)
  if(!melee||boss){
@@ -1354,13 +1401,15 @@ function tick(dt){
  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3)),bx=b.x,by=b.y
  const hit=b.hitIds??(b.hitIds=b.skip==null?[]:[b.skip]);let stopped=false
  for(let i=0;i<=steps&&!stopped;i++){
-  b.x=bx+dx*i/steps;b.y=by+dy*i/steps
+  const x=bx+dx*i/steps,y=by+dy*i/steps,deck=deckOf(b)
+  if(deck&&Math.abs(y-deck)>bridgeLane+4&&Math.abs(x-riverX(deck))<=bridgeHalf){b.life=0;break}
+  b.deck=deck&&Math.abs(x-riverX(deck))<=bridgeHalf?deck:0;b.x=x;b.y=y
   if(worldPenetration(b.x,b.y,0)>1e-6){b.life=0;break}
   if(b.enemy){
-   if(dist(b,r)<21&&!solidBetween(b.x,b.y,r.x,r.y,0)){damage(b.n*(hot(11)?0.65:1));b.life=0;stopped=true}
+   if(dist(b,r)<21&&bridgePlaneClear(b,r)&&!solidBetween(b.x,b.y,r.x,r.y,0)){damage(b.n*(hot(11)?0.65:1));b.life=0;stopped=true}
    continue
   }
-  for(const e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&!hit.includes(e.id)&&!solidBetween(b.x,b.y,e.x,e.y,0)){
+  for(const e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&!hit.includes(e.id)&&bridgePlaneClear(b,e)&&!solidBetween(b.x,b.y,e.x,e.y,0)){
    strike(e,b.n,true);if(b.type===2)e.burn=r.t+2;if(b.type===3||b.boost)blast(e,90,35)
    if(!perk(6)){b.life=0;stopped=true;break}hit.push(e.id)
   }
@@ -1415,43 +1464,84 @@ function playerWidth(i,ship){
 const riverX=y=>expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
 const riverWidth=()=>expandedWorld()?108:85
 const bridges=[1560,3180]
-function bridgeAt(x,y,zone){
- return expandedWorld()&&zone<6&&bridges.some(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<154)
+const bridgeHalf=154,bridgeLane=41,bridgeRiseMax=33
+function bridgeId(x,y,zone){
+ return expandedWorld()&&zone<6?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
 }
+function bridgeAt(x,y,zone){return !!bridgeId(x,y,zone)}
 function riverDepth(x,y,zone){
- if(zone>=6||bridgeAt(x,y,zone))return 0;
+ if(zone>=6)return 0;
  const d=Math.abs(x-riverX(y)),bank=riverWidth();
  return d<bank*.647?2:d<bank?1:0;
 }
+// Unmarked old saves occupied the old flat bridge; keep those actors on the deck.
+function deckOf(o){const id=bridgeId(o.x,o.y,r?.z);return id&&(o.deck===undefined||o.deck===id)?id:0}
+function actorDepth(o){return deckOf(o)?0:riverDepth(o.x,o.y,r.z)}
+function deckRiseAt(x,id){return id?bridgeRiseMax*clamp((bridgeHalf-Math.abs(x-riverX(id)))/42,0,1):0}
+function deckRise(o){return deckRiseAt(o.x,deckOf(o))}
+function boxDeck(a){return a.deck!=null?deckOf(a):a.drop?deckOf(a):0}
+function bridgePlaneClear(a,b){return Math.abs(deckRise(a)-deckRise(b))<14}
 function polygon(points,color){
  c.fillStyle=color;c.beginPath();c.moveTo(points[0][0],points[0][1])
  for(let i=1;i<points.length;i++)c.lineTo(points[i][0],points[i][1])
  c.closePath();c.fill()
 }
-// A small cached directional height-map tint, never an opaque replacement of the floor texture.
+// Procedural hill lighting and displaced ground pixels: the elevation has a broad sunny
+// ridge, textured slope facets and a soft lee-side shadow. It remains walkable scenery.
 const reliefLight=[[150,159,93],[177,132,108],[160,171,93],[177,145,111],[138,151,186],[136,178,180]]
-const reliefTiles=new WeakMap()
+const reliefTiles=new WeakMap(),reliefTextures=new WeakMap()
+function reliefTexture(source){
+ if(!source)return null
+ if(reliefTextures.has(source))return reliefTextures.get(source)
+ try{
+  const v=surface(416),ctx=v.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false
+  ctx.drawImage(source,0,0,416,416)
+  const data=ctx.getImageData(0,0,416,416).data;reliefTextures.set(source,data);return data
+ }catch{return null}
+}
 function reliefTint(a){
- const scale=3,w=Math.ceil(a.rx*2.35/scale),h=Math.ceil(a.ry*2.35/scale),tile=surface(w,h)
+ const scale=3,w=Math.ceil(a.rx*2.7/scale),h=Math.ceil(a.ry*2.85/scale),tile=surface(w,h)
  const ctx=tile.getContext('2d'),img=ctx.createImageData(w,h),pixels=img.data
  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
  function height(u,v){
-  const ang=Math.atan2(v,u),d=Math.hypot(u,v)/(1+.09*Math.sin(ang*3+a.phase)+.06*Math.cos(ang*5-a.phase))
+  const ang=Math.atan2(v,u),d=Math.hypot(u,v)/(1+.12*Math.sin(ang*3+a.phase)+.09*Math.cos(ang*5-a.phase))
   const base=smooth(1-d)
-  return base*(.78+.22*Math.sin(u*3.1-v*2.2+a.phase)+.13*Math.cos(v*5.2+u))
+  // Smooth double-lobed crown with fine undulations instead of a polygonal plateau.
+  return Math.max(0,base*(.92+.19*Math.sin(u*4.3-v*2.2+a.phase)+.15*Math.cos(v*5.2+u)+.09*Math.sin(u*9+v*6+a.phase)))
  }
- const light=reliefLight[a.kind],shade=[10,19,37]
+ const texture=reliefTexture(r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
+ const surfaceAt=(x,y)=>{const xx=((Math.floor(x)%416)+416)%416,yy=((Math.floor(y)%416)+416)%416,k=(yy*416+xx)*4;return texture?[texture[k],texture[k+1],texture[k+2]]:null}
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const u=(i+.5-w/2)*scale/a.rx,v=(j+.5-h/2)*scale/a.ry,z=height(u,v)
-  if(z<=0)continue
+  const u=(i+.5-w/2)*scale/a.rx,projected=(j+.5-h/2)*scale/a.ry
+  const rise=Math.min(48,a.ry*.25);let v=projected
+  for(let refine=0;refine<3;refine++)v=projected+height(u,v)*rise/a.ry
+  const z=height(u,v)
+  // Shadow extends softly down-right beyond the mound; no hard edges or fake obstruction.
+  const shadow=height(u-.16,projected-.28),shadowAlpha=.46*smooth(shadow*2.4)
   const dx=(height(u+.022,v)-height(u-.022,v))/.044,dy=(height(u,v+.022)-height(u,v-.022))/.044
-  const slope=.57*dx+.82*dy,diff=clamp(slope,-1,1)
+  const slope=.60*dx+.80*dy,diff=clamp(slope*1.35,-1,1)
   const grain=((Math.imul(i+31,73856093)^Math.imul(j+77,19349663))>>>0)%17/16-.5
-  const color=diff>=0?light:shade
-  // Subtle 3-pixel dithering and stepped highlights read like pixel art, while the actual grass remains visible.
-  const alpha=Math.min(.48,(Math.abs(diff)*.42+z*.035+grain*.07)*smooth(z*9.5))
+  const mask=smooth(z*5.6)
+  if(mask<=0&&shadowAlpha<=0)continue
   const k=(j*w+i)*4
-  pixels[k]=color[0];pixels[k+1]=color[1];pixels[k+2]=color[2];pixels[k+3]=Math.max(0,Math.round(alpha*255))
+  if(texture){
+   const wx=a.x+(i+.5-w/2)*scale,wy=a.y+(j+.5-h/2)*scale
+   const ground=surfaceAt(wx+z*3,a.y+v*a.ry),dark=diff<0?Math.abs(diff):0,bright=Math.max(0,diff)
+   const terrace=(1-Math.abs(Math.sin(z*12.7+Math.sin(u*8+v*5)*.8)))*dark
+   const wear=smooth((terrace-.36)*2.1)*.36*smooth((z-.13)*5)
+   // Texture is lifted along the profile, then lit by a consistent upper-left sun;
+   // slight desaturation in shadow and warm glints on ridge keep the floor recognizable.
+   for(let q=0;q<3;q++){
+    const base=ground[q]*(.88+bright*.83-dark*.57)+light[q]*(.06+bright*.12)+grain*6
+    const lit=base*(1-wear)+[99,84,66][q]*wear
+    pixels[k+q]=Math.round(clamp(lit*(mask)+shade[q]*(1-mask),0,255))
+   }
+   pixels[k+3]=Math.round(255*Math.max(mask*.80,shadowAlpha*(1-mask)))
+  }else{
+   const color=diff>=0?light:shade
+   pixels[k]=color[0];pixels[k+1]=color[1];pixels[k+2]=color[2]
+   pixels[k+3]=Math.round(255*Math.max(shadowAlpha*(1-mask),Math.min(.76,(Math.abs(diff)*.62+z*.10+grain*.07)*mask)))
+  }
  }
  ctx.putImageData(img,0,0)
  return tile
@@ -1515,15 +1605,39 @@ function buildingRoof(b){
  rect(left-e,edge,w+e*2,2,light)
  label(['СКЛАД','ПОСТ','ГАРАЖ','РЕМБЛОК'][variant],x,edge-8,accent,12,'center')
 }
-function drawBridge(y){
+function bridgeSupports(y){
  const x=riverX(y)
- rect(x-165,y-49,330,105,'#182940')
- rect(x-160,y-43,320,91,'#59615d')
- for(let xx=x-157;xx<x+158;xx+=14){rect(xx,y-42,12,89,'#7c7568');rect(xx,y-35,2,74,'#9b9180')}
- for(const dy of [-52,49]){
-  rect(x-164,y+dy,328,4,'#afb09d')
-  for(let xx=x-158;xx<x+158;xx+=32)rect(xx,y+dy-5,6,10,'#505054')
+ // Shadow lies at water level; piers reach from the deck down into it.
+ rect(x-bridgeHalf,y-42,bridgeHalf*2,96,'#08172b65')
+ for(const xx of [x-103,x+103]){
+  rect(xx-10,y-38,19,bridgeRiseMax+86,'#192a3ba8')
+  rect(xx-7,y+24,13,31,'#4a4b50');rect(xx-7,y+20,4,36,'#748287')
+  rect(xx-13,y+54,25,4,'#102b4780')
  }
+}
+function bridgeDeck(y,railOnly=false){
+ const x=riverX(y),left=x-bridgeHalf,right=x+bridgeHalf
+ const profile=xx=>y-deckRiseAt(xx,y)
+ const fade=deckOf(r)!==y&&bridgeId(r.x,r.y,r.z)===y?.32:1
+ c.save();c.globalAlpha=fade
+ const bands=[left,left+42,right-42,right]
+ for(let i=0;i<bands.length-1;i++){
+  const a=bands[i],b=bands[i+1],ya=profile(a),yb=profile(b)
+  if(!railOnly){
+   polygon([[a,ya-47],[b,yb-47],[b,yb+47],[a,ya+47]],'#64605c')
+   polygon([[a,ya+43],[b,yb+43],[b,yb+55],[a,ya+55]],'#2a3545')
+   for(let xx=a+2;xx<b;xx+=10){
+    const zz=Math.min(b,xx+9),yy=profile(xx),end=profile(zz)
+    polygon([[xx,yy-43],[zz,end-43],[zz,end+43],[xx,yy+43]],'#81786a')
+    polygon([[xx,yy-41],[zz,end-41],[zz,end-38],[xx,yy-38]],'#a49a85')
+   }
+  }
+  // Rear railing behind occupants and front railing in its own foreground pass.
+  const side=railOnly?42:-42
+  polygon([[a,ya+side-7],[b,yb+side-7],[b,yb+side-11],[a,ya+side-11]],'#a8b2a7')
+  for(let xx=a+2;xx<b;xx+=20)rect(xx-2,profile(xx)+side-13,5,16,'#4d5862')
+ }
+ c.restore()
 }
 function waterRipples(x,y,width,t,phase=0){
  const pulse=Math.sin(t*5+phase),span=width*.46;
@@ -1558,6 +1672,7 @@ function swimmingPlayer(o,t,depth){
  }
  c.restore();waterRipples(o.x,o.y,width,t);
 }
+function ordinaryBoxWidth(){return expandedWorld()?39:33}
 function boxEmergence(depth){return depth===2?.15:depth===1?.25:1}
 function waterContainer(img,x,y,width,t,depth){
  const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
@@ -1626,7 +1741,7 @@ function meleeInHand(o,id,ship){
  c.restore()
 }
 function player(o,t,anchored=false){
- const depth=view==='raid'?riverDepth(o.x,o.y,r.z):0;
+ const depth=view==='raid'?actorDepth(o):0;
  const ship=view==='ship',id=ship?null:weaponId(o),armed=gun(id,o.g).clip>0;
  let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:armed?0:7;
  if(anchored)o={...o,x:0,y:0};
@@ -1673,6 +1788,7 @@ function mapHUD(){
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
  if(r.z<6)for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
+ if(expandedWorld()&&r.z<6)for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
  for(const o of buildings)icon(o,'building',big?5:3)
  for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
  for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
@@ -1692,6 +1808,106 @@ function mapHUD(){
   }
  }
 }
+// Decorative border only: terrain and movement bounds are unchanged.
+// Pixel tiles share world-space noise, so adjacent tiles have no seams or moving screen-space bands.
+const edgeScale=4,edgeTile=256,edgeDepth=150,edgeCache=new Map()
+const edgePalettes=[
+ [[15,29,43],[45,74,83],[93,123,132]],[[29,26,43],[79,61,73],[137,112,113]],
+ [[14,35,34],[42,78,61],[91,126,104]],[[32,29,40],[89,67,65],[148,115,98]],
+ [[24,25,48],[62,56,94],[115,105,145]],[[25,41,58],[67,100,124],[138,171,182]],
+ [[14,31,42],[48,77,91],[101,137,148]],[[32,29,37],[82,61,61],[149,106,91]],
+ [[15,19,40],[47,50,82],[113,119,154]],[[16,28,58],[55,75,120],[112,145,194]]
+]
+const edgeHash=(x,y,n=0)=>((Math.imul(x+279,374761393)^Math.imul(y+937,668265263)^Math.imul(n+39,1274126177))>>>0)
+function edgeRand(x,y,n=0){let a=edgeHash(x,y,n);a=Math.imul(a^(a>>>13),1274126177);return ((a^(a>>>16))>>>0)/4294967296}
+const edgeSmooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
+function edgeNoise(x,y,scale,n){
+ const x0=Math.floor(x/scale),y0=Math.floor(y/scale),u=edgeSmooth(x/scale-x0),v=edgeSmooth(y/scale-y0)
+ const a=edgeRand(x0,y0,n)*(1-u)+edgeRand(x0+1,y0,n)*u
+ const b=edgeRand(x0,y0+1,n)*(1-u)+edgeRand(x0+1,y0+1,n)*u
+ return a*(1-v)+b*v
+}
+const edgeDistance=(x,y)=>Math.min(x-40,y-40,W-40-x,H-40-y)
+function edgeCloud(x,y){
+ return .55*edgeNoise(x,y,170,11)+.28*edgeNoise(x,y,68,17)+.17*edgeNoise(x,y,25,31)
+}
+function edgeColor(a,b,t){return a.map((v,i)=>Math.round(v+(b[i]-v)*t))}
+function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
+ ctx.fillStyle=col
+ if(forest){
+  // Stepped, asymmetric conifers; crown and ground contact belong to the same silhouette.
+  const k=Math.round(width/2),lean=Math.floor((seed-.5)*width*.36)
+  const verts=[[x-1,y],[x-1,y-height*.13],[x-k,y-height*.13],[x-k*.48,y-height*.45],[x-k*.77,y-height*.45],[x-k*.29,y-height*.69],[x-k*.49,y-height*.69],[x+lean,y-height],[x+k*.47,y-height*.69],[x+k*.28,y-height*.69],[x+k*.84,y-height*.43],[x+k*.47,y-height*.43],[x+k,y-height*.13],[x+1,y-height*.13],[x+1,y]]
+  ctx.beginPath();for(let i=0;i<verts.length;i++){const [vx,vy]=verts[i].map(Math.round);i?ctx.lineTo(vx,vy):ctx.moveTo(vx,vy)}ctx.closePath();ctx.fill()
+ }else{
+  ctx.beginPath();ctx.moveTo(Math.round(x-width*.5),y);ctx.lineTo(Math.round(x-width*.29),Math.round(y-height*.57));ctx.lineTo(Math.round(x+width*(seed-.5)*.24),Math.round(y-height));ctx.lineTo(Math.round(x+width*.29),Math.round(y-height*.67));ctx.lineTo(Math.round(x+width*.54),y);ctx.closePath();ctx.fill()
+ }
+}
+function makeEdgeTile(tx,ty,zone){
+ const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=zone<6
+ ctx.imageSmoothingEnabled=false
+ const mask=ctx.createImageData(n,n),base=ctx.createImageData(n,n),fog=ctx.createImageData(n,n)
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const x=tx+(i+.5)*edgeScale,y=ty+(j+.5)*edgeScale,d=edgeDistance(x,y),cloud=edgeCloud(x,y)
+  const rough=(cloud-.5)*90
+  const depth=-d+rough,band=edgeSmooth((depth+85)/175),outside=edgeSmooth((depth+15)/130)
+  const tone=edgeColor(deep,mid,.13+.47*cloud+.23*edgeSmooth((depth+55)/155))
+  const k=(j*n+i)*4
+  // Ground transitions from transparent at the inner edge to opaque distant blue-green shadow.
+  base.data.set([...tone,Math.round(255*Math.max(band*.92,edgeSmooth((depth-5)/180)))],k)
+  // Volumetric pockets use anisotropic horizontal flow and broken strands, not vertical strips.
+  const stream=edgeNoise(x*1.03,y*2.7,170,43)*.67+edgeNoise(x,y*2.2,54,51)*.33
+  const veil=edgeSmooth((stream+.52*cloud-.45)/.65)
+  const lightMix=edgeColor(mid,light,.4+cloud*.45)
+  const wisps=band*(.12+.32*veil)*(.7+.3*outside)
+  fog.data.set([...lightMix,Math.round(wisps*255)],k)
+  // No decorative trunks in walkable ground, not even where the fog is uneven.
+  mask.data[k+3]=Math.round(255*edgeSmooth((-d-4)/31))
+ }
+ ctx.putImageData(base,0,0)
+ const silhouettes=surface(n),sc=silhouettes.getContext('2d');sc.imageSmoothingEnabled=false
+ // Two staggered layers share global deterministic anchors; distant pale shapes behind close dark forms.
+ for(const layer of [0,1]){
+  const spacing=layer?71:51
+  const startX=Math.floor((tx-110)/spacing),endX=Math.ceil((tx+edgeTile+110)/spacing)
+  const startY=Math.floor((ty-30)/spacing),endY=Math.ceil((ty+edgeTile+190)/spacing)
+  for(let gy=startY;gy<=endY;gy++)for(let gx=startX;gx<=endX;gx++){
+   const x=gx*spacing+edgeRand(gx,gy,5+layer)*spacing,y=gy*spacing+edgeRand(gx,gy,8+layer)*spacing,d=edgeDistance(x,y)
+   if(d>-(layer?48:155)||d<-(layer?360:740))continue
+   const seed=edgeRand(gx,gy,57+layer),height=(layer?112:78)*(0.73+.65*seed),width=height*(forest?.61:.82)
+   const color=edgeColor(deep,mid,layer?.16+.24*seed:.73+.18*seed)
+   sc.globalAlpha=layer?.72:.55
+   edgeSilhouette(sc,Math.round((x-tx)/edgeScale),Math.round((y-ty)/edgeScale),width/edgeScale,height/edgeScale,'rgb('+color.join(',')+')',forest,seed)
+  }
+ }
+ sc.globalAlpha=1
+ const maskTile=surface(n);maskTile.getContext('2d').putImageData(mask,0,0)
+ sc.globalCompositeOperation='destination-in';sc.drawImage(maskTile,0,0)
+ ctx.drawImage(silhouettes,0,0)
+ const fogTile=surface(n);fogTile.getContext('2d').putImageData(fog,0,0);ctx.drawImage(fogTile,0,0)
+ return tile
+}
+let edgeView
+function drawWorldEdge(x,y,width,height,zone){
+ if(x>=40+edgeDepth&&y>=40+edgeDepth&&x+width<=W-40-edgeDepth&&y+height<=H-40-edgeDepth)return
+ const x0=Math.floor(x/edgeTile)*edgeTile,y0=Math.floor(y/edgeTile)*edgeTile
+ const x1=Math.ceil((x+width)/edgeTile)*edgeTile,y1=Math.ceil((y+height)/edgeTile)*edgeTile
+ const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')
+ if(edgeView?.key!==key){
+  // Stitch at native resolution before transforming: no fractional-pixel gaps between scaled tiles.
+  const canvas=surface((x1-x0)/edgeScale,(y1-y0)/edgeScale),ctx=canvas.getContext('2d')
+  ctx.imageSmoothingEnabled=false
+  for(let tx=x0;tx<x1;tx+=edgeTile)for(let ty=y0;ty<y1;ty+=edgeTile){
+   if(tx>=40+edgeDepth&&ty>=40+edgeDepth&&tx+edgeTile<=W-40-edgeDepth&&ty+edgeTile<=H-40-edgeDepth)continue
+   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty
+   let tile=edgeCache.get(tileKey)
+   if(!tile){tile=makeEdgeTile(tx,ty,zone);edgeCache.set(tileKey,tile);if(edgeCache.size>100)edgeCache.delete(edgeCache.keys().next().value)}
+   ctx.drawImage(tile,(tx-x0)/edgeScale,(ty-y0)/edgeScale)
+  }
+  edgeView={key,canvas}
+ }
+ c.drawImage(edgeView.canvas,x0,y0,x1-x0,y1-y0)
+}
 function paint(t){
  if(view==='main')return
  w=820;h=Math.round(820*innerHeight/innerWidth)
@@ -1699,12 +1915,14 @@ function paint(t){
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
  const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
- cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
+ cx=r.x-visibleW/2;cy=r.y-deckRise(r)-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
  for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
  rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
  for(const a of relief)if(Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
  if(r.z<6)for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth();rect(x-bank-5,y,bank*2+10,4,'#afe0da99');rect(x-bank,y,bank*2,4,'#3b7192eb');rect(x-bank*.647,y,bank*1.294,4,'#234b8cdb');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
- if(expandedWorld()&&r.z<6)for(const y of bridges)if(Math.abs(y-r.y)<visibleH/2+70)drawBridge(y)
+ const visibleBridges=expandedWorld()&&r.z<6?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+ for(const y of visibleBridges)bridgeSupports(y)
+ drawWorldEdge(cx,cy,visibleW,visibleH,r.z)
  const visibleBuilding=buildings.filter(a=>Math.abs(a.x-r.x)<visibleW/2+a.w/2+25&&Math.abs(a.y-r.y)<visibleH/2+a.h/2+130)
  for(const b of visibleBuilding)buildingFloor(b)
  const upright=(x,y,draw)=>{c.save();c.translate(x,y);c.scale(1,1/tilt);draw();c.restore()}
@@ -1713,36 +1931,46 @@ function paint(t){
   upright(a.x,a.y,()=>{sprite(atlas[a===home?8:10],0,10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',0,-128,mint,12,'center')})
  }
  let rows=[...scene,...visibleBuilding,...r.boxes.filter(a=>a.k!==15||!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+230&&Math.abs(a.y-r.y)<visibleH/2+295).sort((a,b)=>(a.h?a.y+a.h/2:a.y)-(b.h?b.y+b.h/2:b.y))
- for(const a of rows){
+ const drawRow=a=>{
   const {x,y,k}=a
-  if(a.h){buildingRoof(a);continue}
-  upright(x,y,()=>{
+  if(a.h){buildingRoof(a);return}
+  upright(x,y-(a.hp!=null||a===r?deckRise(a):a.w?0:deckRiseAt(x,boxDeck(a))),()=>{
    if(a===r){player(a,r.t,true);return}
    if(a.hp!=null){
     const boss=k>=4,l=boss?101:expandedWorld()?42:50
     if(a.flash>0)c.globalAlpha=.6
-    sprite(actor[8+k],0,0,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
-    c.globalAlpha=1;bar(-l/2,-l-12,l,a.hp/a.max,red)
-    if(boss||a.tag)label(a.tag||names[k],0,-l-17,gold,12,'center')
+    const depth=actorDepth(a),img=actor[8+k]
+    let head=l*img.height/img.width
+    if(depth){
+     const n=Math.max(1,Math.round(img.height*(depth===2?.46:.60))),height=l*n/img.width,phase=Math.sin(t*(a.moving?8:2.7)+a.id)
+     head=height;c.save();c.scale(-a.face||1,1);c.drawImage(img,0,0,img.width,n,-l/2,-height+phase*1.6,l,height);c.restore()
+     waterRipples(0,0,l,t,a.id);if(a.moving)waterRipples(0,5,l*.7,t+1,a.id)
+    }else sprite(img,0,0,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
+    c.globalAlpha=1;bar(-l/2,-head-10,l,a.hp/a.max,red)
+    if(boss||a.tag)label(a.tag||names[k],0,-head-15,gold,12,'center')
    }else if(a.w){
     if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
     sprite(atlas[k],0,0,a.w);c.globalAlpha=1
    }else{
-    const depth=k===15?0:riverDepth(x,y,r.z),size=k===15?82:expandedWorld()?54:45;
+    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth();
     if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
     else sprite(atlas[k],0,0,size);
     if(k===15&&!a.taken)label('◆',0,-90+Math.sin(t*4)*3,gold,13,'center')
    }
   })
  }
- for(let a of r.shots){const z=aimHeight()/tilt;c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-z);c.lineTo(a.x-a.vx*.023,a.y-z-a.vy*.023);c.stroke()}
+ const onBridge=a=>a===r||a.hp!=null?deckOf(a):!a.w&&!a.h&&boxDeck(a)
+ for(const a of rows)if(!onBridge(a))drawRow(a)
+ for(const y of visibleBridges)bridgeDeck(y)
+ for(const a of rows)if(onBridge(a))drawRow(a)
+ for(const y of visibleBridges)bridgeDeck(y,true)
+ for(let a of r.shots){const z=aimHeight()/tilt+deckRise(a);c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-z);c.lineTo(a.x-a.vx*.023,a.y-z-a.vy*.023);c.stroke()}
  for(let a of fx)if(a.rad)circle(a.x,a.y,a.rad*(1-a.life/.28),'#ffb43288',true);else label(a.text,a.x,a.y+a.life*60-43,gold)
  let night=clamp(.24-.45*sun(),0,.52)
  if(night){
  let grad=c.createRadialGradient(r.x,r.y,34,r.x,r.y,r.lights?(r.g.m6!=null?425:320):145)
  grad.addColorStop(0,'#1b164000');grad.addColorStop(1,'rgba(8,12,59,'+night+')');rect(cx,cy,visibleW,visibleH,grad)
  }
- for(let j=0;j<20;j++){let d=j*6,col='#b4c5ec19';rect(-500,cy,620-d,visibleH,col);rect(W-120+d,cy,600,visibleH,col);rect(cx,-600,visibleW,720-d,col);rect(cx,H-120+d,visibleW,650,col)}
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
  let a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
@@ -1870,19 +2098,52 @@ function healingPanel(){
  }
  return '<div class="healing-panel"><h3>Запас лечения</h3><div class="healing-columns"><section><b>Аптечки '+(r.med||0)+'/3</b><div class="grid">'+entries('med')+'</div>'+P('heal-now','Лечить · H',!canHeal())+'</section><section><b>Реаниматоры '+(r.revive||0)+'/1</b><div class="grid">'+entries('revive')+'</div><small>Срабатывает автоматически при смертельном уроне.</small></section></div><small>Запас не занимает слоты рюкзака. Излишки лекарств можно переложить из рюкзака, когда освободится место.</small></div>'
 }
-let quickMenu=''
+let quickMenu='',pausedRaidUI=null
+function resumeRaidChoices(){
+ if(view!=='raid'||!r||menu||quickMenu)return
+ if(r.options?.length){menu='Резонанс';s={}}else gain(0)
+}
+function resumePause(){
+ const previous=pausedRaidUI;pausedRaidUI=null
+ menu=previous?.menu||'';s=previous?.state||{};quickMenu=previous?.quick||''
+ resumeRaidChoices()
+}
+function closeQuickMenu(){quickMenu='';resumeRaidChoices();drawUI()}
 function setQuickMenu(kind){
  if(view!=='raid'||!r||menu)return false
- quickMenu=quickMenu===kind?'':kind;keys={};stick={};mouse={};fire=false;drawUI();return true
+ if(quickMenu===kind){closeQuickMenu();return true}
+ quickMenu=kind;keys={};stick={};mouse={};fire=false;drawUI();return true
 }
 function quickButtons(){
  return B('quick:weapon','Оружие · '+(r?weapon().name:'Кулаки'),'quick-trigger')
 }
+// The camera tracks the pilot's feet at canvas centre; the sprite is drawn
+// upright (inverse ground tilt), so its body centre uses aimHeight unscaled by tilt.
+function quickOrigin(){
+ const rect=cv?.getBoundingClientRect?.()
+ if(!rect?.width||!rect.height||!cv.width||!cv.height)return null
+ const tilt=groundTilt(),zoom=WORLD_ZOOM
+ const cameraX=(r?.x||0)-cv.width/(2*zoom),cameraY=(r?.y||0)-cv.height/(2*zoom*tilt)
+ const x=((r?.x||0)-cameraX)*zoom,y=((r?.y||0)-cameraY)*zoom*tilt-aimHeight()*zoom
+ return {x:rect.left+x*rect.width/cv.width,y:rect.top+y*rect.height/cv.height}
+}
+function quickSlots(){
+ return quickMenu==='weapon'?weaponOptions():medicalOptions().map((v,j)=>B('med-choice:'+v.id,'<small>'+(j+1)+' · Запас ×'+v.count+'</small><span>'+medicineName(v.id)+'</span>',selectedMedicine()===v.id?'sel':''))
+}
 function quickPanel(){
  if(!quickMenu||menu)return ''
- return '<div class="quick-menu"><div class="quick-title"><b>'+(quickMenu==='weapon'?'Выбор оружия':'Выбор лечения')+'</b>'+B('quick-close','✕')+'</div><div class="quick-options">'+
- (quickMenu==='weapon'?weaponButtons():medicalOptions().map(v=>B('med-choice:'+v.id,medicineName(v.id)+' · '+v.count,selectedMedicine()===v.id?'sel':'')).join('')||'<small>Нет аптечек в запасе.</small>')+
- '</div><small>'+(quickMenu==='weapon'?'Выбери с чем идти · 1/2/3':'Выбранная аптечка применяется, только если есть ранение.')+'</small></div>'
+ const options=quickSlots(),origin=quickOrigin(),heading=quickMenu==='weapon'?'Выбор оружия':'Выбор лечения'
+ const angles=options.length===1?[-90]:options.length===2?[180,0]:options.map((_,j)=>-90+j*360/options.length)
+ const cards=options.map((card,j)=>{
+  const a=angles[j]*Math.PI/180
+  return `<div class="radial-slot" style="left:${50+50*Math.cos(a)}%;top:${50+50*Math.sin(a)}%">${card}</div>`
+ }).join('')
+ return `<div class="quick-menu radial-menu" role="group" aria-label="${heading}" style="${origin?'left:'+origin.x+'px;top:'+origin.y+'px':''}"><div class="radial-ring"></div>${cards||'<div class="radial-empty">Нет аптечек в запасе.</div>'}<div class="radial-footer"><small>${heading} · ${quickMenu==='weapon'?'1–3':'выбери аптечку'}</small>${B('quick-close','Закрыть · Tab')}</div></div>`
+}
+function refreshQuickPosition(){
+ if(!quickMenu)return
+ const el=$('.radial-menu'),origin=quickOrigin()
+ if(el?.style&&origin){el.style.left=origin.x+'px';el.style.top=origin.y+'px'}
 }
 function raidEquipActions(i){
  if(i<0||i>=45||!D[i])return ''
@@ -1893,13 +2154,14 @@ function raidWeaponComparison(i){
  const candidate=gun(i,r.g),compare=slot=>{const old=gun(r.g[slot],r.g);return '<small>'+slots[slot]+': '+old.name+' · урон '+old.dmg+' → '+candidate.dmg+' · магазин '+old.clip+' → '+candidate.clip+'</small>'}
  return '<div class="raid-compare">'+compare('gun')+compare('alt')+((menu==='Груз'||s.side==='bag')&&r.secure?.includes(i)?'<small class="warn">Экипированное оружие не защищено сейфом.</small>':'')+'</div>'
 }
-function weaponButtons(){
+function weaponOptions(){
  const active=activeWeaponSlot()
  return ['gun','alt','fists'].map((k,j)=>{
   const id=r?.g?.[k],empty=k!=='fists'&&id==null
   return B('KeyWeapon:'+k,'<small>'+['1 · Основное','2 · Запасное','3 · Кулаки'][j]+'</small><span>'+(k==='fists'?'Кулаки':empty?'Пусто':D[id].name+(gun(id,r.g).clip?' · '+(r.mag[id]||0)+' / '+(r.ammo[id]||0):''))+'</span>',active===k?'weapon-slot sel':'weapon-slot',empty)
- }).join('')
+ })
 }
+function weaponButtons(){return weaponOptions().join('')}
 function refreshWeaponHUD(){
  if(view!=='raid'||!r)return
  const hud=$('.weapon-switch')
@@ -1920,23 +2182,23 @@ function refreshHealingHUD(){
   if(reserve&&reserve.textContent!==label)reserve.textContent=label
  }
 }
-function containerSelection(items){
- return (s.selected||[]).filter(i=>items[i]>0)
+function containerSelection(items,part='box'){
+ return ((part==='box'?s.selected:s.selectedBag)||[]).filter(i=>items[i]>0)
 }
 function containerActions(items){
- const selected=containerSelection(items)
- return P('take-box:selected','Забрать'+(selected.length?' · '+selected.length:''),!selected.length)+B('take-box:all','Взять всё','',!ids(items).length)
+ const selected=containerSelection(items),bag=containerSelection(r.bag,'bag')
+ return P('take-box:selected','Забрать'+(selected.length?' · '+selected.length:''),!selected.length)+B('take-box:all','Взять всё','',!ids(items).length)+B('leave-box:selected','Оставить выбранное'+(bag.length?' · '+bag.length:''),'',!bag.length)
 }
 function containerDetails(items){
  const i=s.id,side=s.side,quantity=side==='box'?items[i]:r.bag[i]
- if(!quantity||!D[i])return '<p>Выбери предмет. Двойной щелчок по луту забирает стопку.</p>'
+ if(!quantity||!D[i])return '<p>Выбери предмет. Двойной щелчок переносит стопку между контейнером и рюкзаком.</p>'
  const actions=side==='box'?B('transfer:take:1','Забрать ×1')+(i<45&&r.g.gun==null&&r.g.alt==null?B('transfer:quick:1','В руки'):''):B('transfer:put:1','Оставить ×1')+B('transfer:put:'+quantity,'Оставить стопку','',quantity===1)
  return detailCard(i)+raidWeaponComparison(i)+row(actions+raidEquipActions(i))
 }
 function containerPanel(){
  const a=openBox();if(!a)return P('close','Закрыть')
- const items=boxItems(a),selected=containerSelection(items),count=ids(r.bag).length,capacity=cap(r.g)
- const list=(obj,part)=>ids(obj).map(j=>B('inspect:'+part+':'+j,item(j,'×'+obj[j]+' · '+(D[j].kg*obj[j]).toFixed(1)+' кг'),(part==='box'?selected.includes(j):s.side===part&&s.id===j)?'sel':'').replace('<button ','<button aria-pressed="'+(part==='box'?selected.includes(j):s.side===part&&s.id===j)+'" '))
+ const items=boxItems(a),selected=containerSelection(items),selectedBag=containerSelection(r.bag,'bag'),count=ids(r.bag).length,capacity=cap(r.g)
+ const list=(obj,part)=>ids(obj).map(j=>B('inspect:'+part+':'+j,item(j,'×'+obj[j]+' · '+(D[j].kg*obj[j]).toFixed(1)+' кг'),(part==='box'?selected.includes(j):selectedBag.includes(j))?'sel':'').replace('<button ','<button aria-pressed="'+(part==='box'?selected.includes(j):selectedBag.includes(j))+'" '))
  const empty=Array.from({length:Math.max(0,capacity-count)},()=>'<div class="loot-slot-empty" aria-label="Свободный слот">·</div>').join('')
  const tally=count+'/'+capacity+' слотов · '+weight().toFixed(1)+'/'+kg(r.g)+' кг'
  const reserve='✚ '+(r.med||0)+'/'+healingCap('med')+' · ◉ '+(r.revive||0)+'/'+healingCap('revive')
@@ -1950,19 +2212,18 @@ function chooseContainer(part,i){
  const a=openBox();if(!reachableBox(a))return
  const items=boxItems(a)
  if(!(part==='box'?items[i]:part==='bag'&&r.bag[i]))return
- if(part==='box'){
-  let selected=containerSelection(items)
-  s.selected=selected.includes(i)?selected.filter(v=>v!==i):[...selected,i]
- }
+ const property=part==='box'?'selected':'selectedBag'
+ const selection=containerSelection(part==='box'?items:r.bag,part)
+ s[property]=selection.includes(i)?selection.filter(v=>v!==i):[...selection,i]
  s.side=part;s.id=i;s.notice=''
  const actions=$('.loot-actions'),detail=$('.loot-inspect'),notice=$('.loot-notice')
  if(actions)actions.innerHTML=containerActions(items)
  if(detail)detail.innerHTML=containerDetails(items)
  if(notice)notice.textContent=''
- const selected=containerSelection(items)
+ const selected=containerSelection(items),selectedBag=containerSelection(r.bag,'bag')
  document.querySelectorAll?.('.loot-list button[data-a]').forEach(button=>{
   const [,side,id]=button.dataset.a.split(':')
-  const active=side==='box'?selected.includes(+id):s.side===side&&s.id===+id
+  const active=side==='box'?selected.includes(+id):selectedBag.includes(+id)
   button.classList.toggle('sel',active);button.setAttribute('aria-pressed',String(active))
  })
 }
@@ -2000,7 +2261,7 @@ function drawUI(){
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
  let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
- if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
+ if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
 function audioSettings(){
@@ -2019,7 +2280,7 @@ function panel(){
  <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
  case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
- case 'Пауза':return row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
+ case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
  case 'Итоги':return result+P('close','На корабль')
  case 'Высадка':return `<h3>Сектор ${p.zone+1}　 /　 ${maps[p.zone]}　 ·　 ${bossNames[p.zone%4]}</h3>`+grid(maps.map((m,j)=>B('zone:'+j,(j>p.high?'▣ ':'')+(j+1)+' · '+m,j===p.zone?'sel':'',j>p.high)))+`<p>Доставь сигнал для доступа к следующему сектору. До бури 16 минут. Больше времени на поверхности — больше патрулей.</p>`+row(openBtn('Склад','Комплект'),openBtn('Таланты'),'<b>'+(D[g.gun]?.name||'Кулаки')+'</b> · '+cap(g)+' сл. / '+kg(g)+' кг · Сейф '+(rank(g.safe)+1))+grid([B('go:0','Налегке<small>Кулаки · 4 слота · 5 кг</small>'),B('go:1','Бесплатный<small>Пистолет · аптечка · без сейфа</small>'),P('go:2','Своя экипировка ›')])
  case 'Резонанс':return '<h2>Выбери усиление до конца рейда</h2>'+grid(r.options.map(j=>{let link=combos.find(([x,y])=>j===x&&perk(y)||j===y&&perk(x));return B('mod:'+j,'<span><b>'+effects[j][0]+'</b><p>'+effects[j][1]+'</p>'+(link?'<em>◆ '+link[2]+' · '+link[3]+'</em>':'')+'</span>')}))+B('reroll','Другие варианты · '+r.retry,'',!r.retry)
@@ -2062,10 +2323,10 @@ function devicePanel(){
 }
 function click(cmd){
  let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0,detailPos=$('.inspector')?.scrollTop||0
- if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu){quickMenu='';drawUI()}}return}
+ if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu)closeQuickMenu()}return}
  if(a==='quick')return setQuickMenu(b)
- if(a==='quick-close'){quickMenu='';drawUI();return}
- if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);quickMenu='';drawUI()}return}
+ if(a==='quick-close'){closeQuickMenu();return}
+ if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);closeQuickMenu()}return}
 
  if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
  if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
@@ -2078,10 +2339,10 @@ function click(cmd){
  finish()
  switch(a){
  case 'play':view=r?'raid':'ship';menu=r?.options?'Резонанс':'';break
- case 'main':view='main';menu='';break
- case 'open':quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
- case 'pause':quickMenu='';menu='Пауза';s={};break
- case 'close':{const wasLoot=menu==='Контейнер';menu='';s={};if(wasLoot&&r)gain(0);break}
+ case 'main':view='main';menu='';pausedRaidUI=null;quickMenu='';break
+ case 'open':if(menu==='Пауза')pausedRaidUI=null;quickMenu='';menu=b;s={};pos=0;if(menu==='Биржа'||menu==='Профиль')sync(menu==='Профиль');break
+ case 'pause':if(view==='raid'&&r&&menu!=='Пауза'){pausedRaidUI={menu,state:s,quick:quickMenu};quickMenu='';menu='Пауза';s={}}break
+ case 'close':if(menu==='Пауза')resumePause();else {menu='';s={};resumeRaidChoices()}break
  case 'fail':if(s.fail)return end(false,'Пилот оставил груз');s.fail=true;break
  case 'reset':if(s.reset&&p.logs.includes(245)){let cycle=p.cycle+1,tag=p.tag;p={...fresh(),cycle,tag};s={}}else s.reset=true;break
  case 'pad':p[a]=!p[a];break
@@ -2091,13 +2352,19 @@ function click(cmd){
  case 'zone':p.zone=j;break
  case 'go':return launch(j)
  case 'skill':tell(changeTalent(j));break
- case 'mod':r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};break
- case 'reroll':if(r.retry){r.retry--;offer()}return
+ case 'mod':if(menu==='Резонанс'&&r?.options?.includes(j)){r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};resumeRaidChoices()}break
+ case 'reroll':if(menu==='Резонанс'&&r?.retry){r.retry--;offer(true);save()}return
  case 'take-box':if(menu==='Контейнер'){
   const box=openBox();if(!reachableBox(box))break
   const items=boxItems(box),chosen=b==='all'?ids(items):b==='item'?[+v]:containerSelection(items)
   const result=takeFromBox(chosen)
   if(menu==='Контейнер'){s.selected=containerSelection(items);s.notice=result.notice;if(s.side==='box'&&!items[s.id])delete s.id}
+ }break
+ case 'leave-box':if(menu==='Контейнер'){
+  const box=openBox();if(!reachableBox(box))break
+  const chosen=b==='item'?[+v]:containerSelection(r.bag,'bag')
+  const result=leaveToBox(chosen);s.selectedBag=containerSelection(r.bag,'bag');s.notice=result.notice
+  if(s.side==='bag'&&!r.bag[s.id])delete s.id
  }break
  case 'transfer':if(menu==='Контейнер'){const error=transferBox(s.id,+v,b!=='put',b==='quick');if(error){s.notice=error;tell(error)}else if(menu==='Контейнер'){s.notice='';if(!(s.side==='box'?r.boxes[s.box].items[s.id]:r.bag[s.id]))delete s.id}}break
  case 'salvage':if(view!=='raid'&&p.stock[i]&&salvage(i)){const out=salvage(i);if(!storageAllows([[i,-1],...ids(out).map(j=>[j,out[j]])])){storageWarning();break}inc(p.stock,i,-1);ids(out).forEach(j=>receive(j,out[j]));tell('Разобрано: '+D[i].name)}break
@@ -2228,8 +2495,8 @@ const footCadence=new WeakMap()
 let footBuffers={},footRate=0,footVoices=0,lastFoot=[-Infinity,-Infinity]
 function footSurface(o,mode){
  if(!r)return 'metal'
- if(mode==='swim'||riverDepth(o.x,o.y,r.z))return 'water'
- if(bridgeAt(o.x,o.y,r.z))return 'wood'
+ if(mode==='swim'||actorDepth(o))return 'water'
+ if(deckOf(o))return 'wood'
  if(buildings.some(b=>insideBuilding(o.x,o.y,b)))return 'wood'
  return r.z>=6?'metal':'soil'
 }
@@ -2440,15 +2707,16 @@ function inputs(){
  if(['Tab','Space','Escape'].includes(k))e.preventDefault()
  keys[k]=true;if(e.repeat)return
  if(view==='raid'&&!menu&&['KeyQ','KeyH'].includes(k)){
-  if(quickMenu){quickMenu='';drawUI();return}
+  if(quickMenu){closeQuickMenu();return}
   const press=hold[k]={long:false}
   press.timer=setTimeout(()=>{if(hold[k]===press&&view==='raid'&&!menu&&r){press.long=true;setQuickMenu(k==='KeyQ'?'weapon':'medical')}},260)
   return
  }
- if(quickMenu){if(k==='Escape'||k==='Tab'){quickMenu='';drawUI()}else if(quickMenu==='weapon'&&['Digit1','Digit2','Digit3'].includes(k))click('KeyWeapon:'+['gun','alt','fists'][Number(k.slice(-1))-1]);return}
+ if(k==='Escape'&&view==='raid'){cancelHold();click(menu==='Пауза'?'close':'pause');return}
+ if(quickMenu){if(k==='Tab'){closeQuickMenu()}else if(['Digit1','Digit2','Digit3'].includes(k)){const j=Number(k.slice(-1))-1;if(quickMenu==='weapon')click('KeyWeapon:'+['gun','alt','fists'][j]);else {const option=medicalOptions()[j];if(option)click('med-choice:'+option.id)}}return}
 
  if(k==='Escape'||k==='Tab'){
- if(menu&&menu!=='Резонанс')click('close')
+ if(menu&&menu!=='Резонанс'&&menu!=='Пауза')click('close')
  else if(!menu&&view==='raid')click(k==='Tab'?'open:Груз':'pause')
  else if(!menu&&view==='ship')click(k==='Tab'?'open:Склад':'main')
  return
@@ -2475,7 +2743,7 @@ function inputs(){
  $('#ui').addEventListener('change',audioSlider)
  $('#ui').addEventListener('dblclick',e=>{
   const command=e.target.closest('button')?.dataset.a
-  if(menu==='Контейнер'&&command?.startsWith('inspect:box:'))click('take-box:item:'+command.split(':')[2])
+  if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
  let padPointer=null,firePointer=null,crouchPointer=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
@@ -2509,7 +2777,7 @@ function inputs(){
   if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
  }
  window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
- window.addEventListener('blur',()=>{cancelHold();quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
+ window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 function showConnectError(error){
@@ -2555,9 +2823,9 @@ async function start(){
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
- if(r&&view==='raid'&&(!menu||menu==='Контейнер')&&t-ts>10000){save();ts=t}
+ if(r&&view==='raid'&&menu!=='Пауза'&&t-ts>10000){save();ts=t}
  if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
- refreshHealingHUD();refreshWeaponHUD();paint(t/1000);requestAnimationFrame(frame)
+ refreshHealingHUD();refreshWeaponHUD();paint(t/1000);refreshQuickPosition();requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
 }

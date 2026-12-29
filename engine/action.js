@@ -50,6 +50,7 @@ function terrain(){
    if(x<85||y<85||x>W-85||y>H-85||goals.some(a=>dist(a,{x,y})<Math.max(a===home||a===secret?195:96,w*.85)))return
    if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+96&&Math.abs(y-b.y)<b.h/2+116))return
    if(riverDepth(x,y,r.z)||bridgeAt(x,y,r.z))return
+   if(footprints[k]&&r.z<6&&bridges.some(v=>Math.abs(y-v)<50+w*.28&&Math.abs(Math.abs(x-riverX(v))-bridgeHalf)<65+w*.4))return
    scene.push({x,y,k,w})
   }
   for(let i=0;i<1040;i++){
@@ -65,7 +66,7 @@ function terrain(){
 }
 function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
- const e={id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1};r.foes.push(e);if(sceneWorld===r)clearSpawn(e)
+ const e={id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1,deck:0};r.foes.push(e);if(sceneWorld===r)clearSpawn(e)
 }
 const lootPools=range(4).map(q=>activeItems.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
 function containerLoot(k,first,rng=Math.random,extra=true){
@@ -198,7 +199,7 @@ function returnHealing(field,fallback,starter){
 }
 
 const openBox=()=>r?.boxes[s.box]
-const reachableBox=a=>a&&a.k!==15&&dist(r,a)<83&&(typeof wallBetween!=='function'||!wallBetween(r.x,r.y,a.x,a.y))
+const reachableBox=a=>a&&a.k!==15&&dist(r,a)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&(typeof wallBetween!=='function'||!wallBetween(r.x,r.y,a.x,a.y))
 function transferBox(i,n,intoBag=true,quick=false,defer=null){
  const a=openBox(),d=D[i];if(!reachableBox(a)||!d)return 'Контейнер вне доступа'
  const items=boxItems(a),from=intoBag?items:r.bag,to=intoBag?r.bag:items
@@ -255,11 +256,25 @@ function takeFromBox(chosen){
  if(batch.xp)gain(batch.xp)
  return {moved,notice:remaining?(moved?'Забрано: '+moved+' · Осталось: '+remaining+' (не поместилось)':'Не поместилось: '+blocked):moved?'Забрано: '+moved:''}
 }
+function leaveToBox(chosen){
+ const a=openBox();if(!reachableBox(a))return {moved:0,notice:'Контейнер вне доступа'}
+ const items=boxItems(a)
+ let moved=0,remaining=0
+ for(const i of new Set(chosen)){
+  const count=r.bag[i]||0
+  if(!count)continue
+  const room=(items[i]||ids(items).length<12)?Math.max(0,250-(items[i]||0)):0
+  const n=Math.min(count,room)
+  const sent=n&&!transferBox(i,n,false)?n:0
+  moved+=sent;remaining+=count-sent
+ }
+ return {moved,notice:remaining?(moved?'Оставлено: '+moved+' · Осталось: '+remaining+' (нет места в контейнере)':'В контейнере не хватает места'):moved?'Оставлено: '+moved:''}
+}
 function launch(mode){
- quickMenu=''
+ quickMenu='';pausedRaidUI=null
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,world:3,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world:3,deck:0,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
  if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
@@ -300,9 +315,9 @@ function cycleWeapon(){
  const available=['gun','alt','fists'].filter(k=>k==='fists'||r.g[k]!=null)
  selectWeapon(available[(available.indexOf(activeWeaponSlot())+1)%available.length])
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&bridgePlaneClear(r,{...a,deck:boxDeck(a)})&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
- quickMenu=''
+ quickMenu='';pausedRaidUI=null
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i]){const n=win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity),loans=(a.weaponRecords?.[i]||[]).filter(v=>v.loan).length;if(n>loans)receive(i,n-loans)}
  if(win){
@@ -321,14 +336,14 @@ function end(win,cause){
 }
 function gain(n=1){
  r.xp+=n
- if(menu!=='Контейнер'&&r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
+ if(r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
 }
-function offer(){
+function offer(show=!menu&&!quickMenu){
  let pool=range(30).filter(i=>!perk(i)),list=[]
  let pair=combos.find(([x,y])=>perk(x)!==perk(y))
  if(pair&&Math.random()<.75)list.push(perk(pair[0])?pair[1]:pair[0])
  while(list.length<Math.min(3,pool.length))list.push(pick(pool.filter(i=>!list.includes(i))))
- r.options=list;menu='Резонанс';drawUI()
+ r.options=list;if(show){menu='Резонанс';drawUI()}else tell('Резонанс готов · выбери после закрытия панели')
 }
 function interact(){
  if(!r||menu)return
@@ -354,7 +369,7 @@ function damage(n){
 function restore(n){r.hp=r.hp.map((x,i)=>Math.min(maxhp[i],x+n));if(combo(6))r.armor+=n}
 function blast(a,d,n){
  d*=perk(24)?1.45:1;fx.push({...a,rad:d,life:.27});beep(104,.15)
- for(let e of r.foes)if(e.hp>0&&dist(e,a)<d&&!solidBetween(a.x,a.y,e.x,e.y,0))strike(e,n,false)
+ for(let e of r.foes)if(e.hp>0&&dist(e,a)<d&&bridgePlaneClear(a,e)&&!solidBetween(a.x,a.y,e.x,e.y,0))strike(e,n,false)
 }
 function strike(e,n,bullet){
  if(e.hp<=0)return
@@ -366,7 +381,7 @@ function strike(e,n,bullet){
  e.mark=r.t+1.6;e.hp-=n;e.t=6;e.flash=.1;fx.push({x:e.x,y:e.y-50,text:n,life:.48})
  if(e.hp<=0){
  r.kills++;if(perk(2))r.armor+=8;if(perk(4))r.fast=4;if(perk(8)&&weapon().clip)r.ammo[weaponId()]+=6
- if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true});tell('Охранник уничтожен · трофей в капсуле')}
+ if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true,deck:deckOf(e)});tell('Охранник уничтожен · трофей в капсуле')}
  if(perk(7))blast(e,122,combo(4)?125:62)
  gain(e.k>=4?5:1)
  }
@@ -386,7 +401,7 @@ function aim(){
  let e=target();return e?angle(r,e):r.face===1?0:Math.PI;
 }
 function shot(a,dir,n,enemy=false,speed=720){
- r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86})
+ r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86,deck:deckOf(a)})
 }
 function shoot(){
  let a=weapon(),i=weaponId()
@@ -401,7 +416,7 @@ function shoot(){
  r.mag[i]--;let count=(a.i===3?5:1)+(perk(5)?combo(3)?2:1:0)+(perk(27)&&r.num%5===0?2:0)
  for(let j=0;j<count;j++){shot(r,dir+(j-(count-1)/2)*(r.g.m3!=null?.032:.065)+(Math.random()-.5)*(r.g.m7!=null?0:r.hp[4]?.022:.2),n);Object.assign(r.shots.at(-1),{type,boost:r.boost&&combo(0)})}
  r.noise=hot(14)||r.g.m2!=null?.08:1;shotFX(false,0,a.i,r.g.m2!=null)
- }else{for(let e of r.foes)if(dist(e,r)<90&&!solidBetween(r.x,r.y,e.x,e.y,0))strike(e,n,true);beep(220)}
+ }else{for(let e of r.foes)if(dist(e,r)<90&&bridgePlaneClear(r,e)&&!solidBetween(r.x,r.y,e.x,e.y,0))strike(e,n,true);beep(220)}
  r.boost=false;r.flash=a.clip?.095:0
 }
 
@@ -462,8 +477,8 @@ function worldPenetration(x,y,radius=8){
  }
  for(const a of r?.boxes||[]){
   if(a.k===15||Math.abs(x-a.x)>36||Math.abs(y-a.y)>28)continue
-  const rx=(expandedWorld()?19:16)+radius,ry=(expandedWorld()?12:10)+radius
-  depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+4)/ry))*Math.min(rx,ry))
+  const size=ordinaryBoxWidth(),rx=size*19/54+radius,ry=size*12/54+radius
+  depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+size*4/54)/ry))*Math.min(rx,ry))
  }
  return depth
 }
@@ -494,21 +509,39 @@ function cabinPenetration(x,y){
  const rail=y>382&&x<439?Math.min(y-382,439-x):0
  return Math.max(desk,reactor,rail)
 }
+function bridgeStep(o,x,y){
+ const deck=deckOf(o)
+ if(deck){
+  const before=Math.abs(o.y-deck),after=Math.abs(y-deck)
+  // Rails: a legacy actor on the old edge can move inward or along it, never out sideways.
+  if(after>Math.max(bridgeLane,before)+1e-6)return -1
+  return Math.abs(x-riverX(deck))<=bridgeHalf?deck:0
+ }
+ const id=bridgeId(x,y,r.z)
+ // The ramps can only be entered by walking horizontally through either land end.
+ if(id&&Math.abs(y-id)<=bridgeLane&&Math.abs(o.y-id)<=bridgeLane&&
+    Math.abs(o.x-riverX(id))>bridgeHalf&&!riverDepth(o.x,o.y,r.z))return id
+ return 0
+}
 function walkSolid(o,dx,dy,raid){
  const bounds=raid?[40,W-40,40,H-40]:[265,655,255,394],pen=raid?worldPenetration:cabinPenetration
  // Substeps prevent high-speed rolls or a long frame from tunnelling.
  const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3));dx/=n;dy/=n
+ function advance(x,y,depth){
+  const deck=raid?bridgeStep(o,x,y):0
+  if(deck<0||pen(x,y)>Math.max(1e-6,depth-1e-6))return false
+  o.x=x;o.y=y;if(raid)o.deck=deck;return true
+ }
  for(let i=0;i<n;i++){
   const depth=pen(o.x,o.y),x=clamp(o.x+dx,bounds[0],bounds[1]),y=clamp(o.y+dy,bounds[2],bounds[3])
   // Existing saved positions inside a newly solid prop can move out, never deeper in.
-  if(pen(x,y)<=Math.max(1e-6,depth-1e-6)){o.x=x;o.y=y;continue}
-  if(pen(x,o.y)<=Math.max(1e-6,depth-1e-6))o.x=x
-  const next=pen(o.x,o.y)
-  if(pen(o.x,y)<=Math.max(1e-6,next-1e-6))o.y=y
+  if(advance(x,y,depth))continue
+  advance(x,o.y,depth)
+  advance(o.x,y,pen(o.x,o.y))
  }
 }
 // Nearby pathfinding uses a small grid only while obstructed; no route data is saved.
-const foeRoutes=new WeakMap();let nextRouteAt=0
+const foeRoutes=new WeakMap(),bridgeDescents=new WeakMap();let nextRouteAt=0
 function routeAround(e,target){
  const step=22,limit=280,originX=e.x,originY=e.y
  const tx=Math.round((target.x-originX)/step),ty=Math.round((target.y-originY)/step)
@@ -550,21 +583,22 @@ function steerFoe(e,target,travel){
   foeRoutes.set(e,{target:{x:target.x,y:target.y},until:r.t+1.1,points:routeAround(e,target)})
  }
 }
-function move(dt){
- let x=(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0),y=(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0),l=Math.hypot(x,y),o=r||hero
+function move(dt,controls=true){
+ let x=controls?(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0):0,y=controls?(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0):0,l=Math.hypot(x,y),o=r||hero
  o.moving=l>.12;if(x&&o.moving)o.face=x>0?1:-1
  let speed=166,stepMode='walk',run=false
  if(r){
- r.low=keys.KeyC;r.swim=!!riverDepth(r.x,r.y,r.z)
+ if(controls)r.low=keys.KeyC;r.swim=!!actorDepth(r)
  run=!!(keys.ShiftLeft&&r.st>1&&o.moving&&!r.low&&!r.roll&&!r.jump)
  stepMode=r.roll||r.jump?null:r.swim?'swim':r.low?'crouch':run?'sprint':'walk'
  speed=(r.roll?510:r.low?85:run?228*(hot(0)?1.18:1):152)*(expandedWorld()?.64:1)*(r.fast?1.4:1)*(perk(17)?1.3:1)*(r.swim&&!r.jump?.54:1)*(r.hp[5]&&r.hp[6]?1:.64)
- if(r.roll&&!o.moving){x=r.face;l=1}
+ if(controls&&r.roll&&!o.moving){x=r.face;l=1}
  }
  const px=o.x,py=o.y;walkSolid(o,x/Math.max(1,l)*speed*dt,y/Math.max(1,l)*speed*dt,!!r)
  const moved=Math.hypot(o.x-px,o.y-py)
  o.moving=moved>1e-5
  if(r){
+  r.swim=!!actorDepth(r);if(stepMode&&r.swim)stepMode='swim';else if(stepMode==='swim')stepMode=run?'sprint':r.low?'crouch':'walk'
   const effort=run&&speed*dt>0?clamp(moved/(speed*dt),0,1):0
   r.st=clamp(r.st+dt*(16-34*effort),0,strength())
  }
@@ -572,10 +606,10 @@ function move(dt){
 }
 function tick(dt){
  const looting=view==='raid'&&menu==='Контейнер'
- if((menu&&!looting)||view==='main')return
- move(dt);if(!r)return
+ if(view==='main'||menu==='Пауза'||view!=='raid'&&menu)return
+ move(dt,!menu&&!quickMenu);if(!r)return
  discoverCrates()
- if(looting&&!reachableBox(openBox())){menu='';s={};gain(0);drawUI();tell('Контейнер вне доступа')}
+ if(looting&&!reachableBox(openBox())){menu='';s={};resumeRaidChoices();drawUI();tell('Контейнер вне доступа')}
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
  for(let k of ['cd','flash','hit','roll','jump','cool','noise','fast','hide'])r[k]=Math.max(0,(r[k]||0)-dt)
@@ -592,23 +626,36 @@ function tick(dt){
  let n=Math.min(weapon().clip-r.mag[i],r.ammo[i]);r.mag[i]+=n;r.ammo[i]-=n;beep(432)
  if(perk(9))r.foes.forEach(e=>{if(dist(e,r)<180){e.stun=r.t+2;if(combo(5))strike(e,50,false)}})
  }
- if(!looting&&!quickMenu&&(fire||keys.KeyJ))shoot()
+ if(!menu&&!quickMenu&&(fire||keys.KeyJ))shoot()
  if(weapon().clip&&!r.mag[i]&&!r.cd&&p.auto!==false)reload()
  for(let e of r.foes){
  if(e.hp<=0)continue
  e.cd-=dt;e.t-=dt;e.flash=(e.flash||0)-dt
  if(e.burn>r.t)strike(e,16*dt,false)
- if(e.stun>r.t)continue
+ if(e.stun>r.t){e.moving=false;continue}
  let d=dist(e,r),a=angle(e,r),boss=e.k>=4,melee=[0,3,4,6].includes(e.k)
  if(d<((r.low?123:hot(12)?198:262)*(sun()<0&&hot(13)?.65:1)+r.noise*275+(boss?100:0)))e.t=4
  if(boss&&e.phase<2&&e.hp<e.max*(.72-e.phase*.34)){e.phase++;spawn(e.x+75,e.y,0);spawn(e.x-60,e.y,1)}
  const ex=e.x,ey=e.y
- if(r.hide||e.t<0){if(boss){walkSolid(e,dt*39*Math.cos(r.t*.4),0,true);trackFootstep(e,ex,ey,'walk',true)}continue}
+ if(r.hide||e.t<0){if(boss)walkSolid(e,dt*39*Math.cos(r.t*.4)*(actorDepth(e)?.54:1),0,true);e.moving=Math.hypot(e.x-ex,e.y-ey)>1e-5;trackFootstep(e,ex,ey,actorDepth(e)?'swim':'walk',true);continue}
  e.face=Math.cos(a)>0?1:-1
- let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)
- if(d>(melee?39:170)||solidBetween(e.x,e.y,r.x,r.y,0))steerFoe(e,r,speed*dt)
- trackFootstep(e,ex,ey,'walk',true)
- if(e.cd<=0&&d<(melee?53:370)&&!solidBetween(e.x,e.y,r.x,r.y,0)){
+ let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)*(actorDepth(e)?.54:1)
+ let goal=r
+ const currentDeck=deckOf(e),targetDeck=deckOf(r),span=currentDeck||targetDeck
+ if(span&&currentDeck!==targetDeck){
+  const center=riverX(span),side=e.x<center?-1:1,edge=center+side*(bridgeHalf+22)
+  if(currentDeck&&!targetDeck)bridgeDescents.set(e,{span,edge,y:span+(r.y<span?-1:1)*75})
+  if(currentDeck||Math.abs(e.x-center)<bridgeHalf+8)goal={x:edge,y:span}
+ }
+ const descent=bridgeDescents.get(e)
+ if(descent&&!currentDeck){
+  if(Math.abs(e.y-descent.span)<66)goal={x:descent.edge,y:descent.y}
+  else bridgeDescents.delete(e)
+ }
+ if(d>(melee?39:170)||goal!==r||solidBetween(e.x,e.y,r.x,r.y,0))steerFoe(e,goal,speed*dt)
+ e.moving=Math.hypot(e.x-ex,e.y-ey)>1e-5
+ trackFootstep(e,ex,ey,actorDepth(e)?'swim':'walk',true)
+ if(e.cd<=0&&d<(melee?53:370)&&bridgePlaneClear(e,r)&&!solidBetween(e.x,e.y,r.x,r.y,0)){
  e.cd=(boss?1.45:melee?1.05:1.9)-e.phase*.17
  if(melee)damage(boss?23:10)
  if(!melee||boss){
@@ -623,13 +670,15 @@ function tick(dt){
  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3)),bx=b.x,by=b.y
  const hit=b.hitIds??(b.hitIds=b.skip==null?[]:[b.skip]);let stopped=false
  for(let i=0;i<=steps&&!stopped;i++){
-  b.x=bx+dx*i/steps;b.y=by+dy*i/steps
+  const x=bx+dx*i/steps,y=by+dy*i/steps,deck=deckOf(b)
+  if(deck&&Math.abs(y-deck)>bridgeLane+4&&Math.abs(x-riverX(deck))<=bridgeHalf){b.life=0;break}
+  b.deck=deck&&Math.abs(x-riverX(deck))<=bridgeHalf?deck:0;b.x=x;b.y=y
   if(worldPenetration(b.x,b.y,0)>1e-6){b.life=0;break}
   if(b.enemy){
-   if(dist(b,r)<21&&!solidBetween(b.x,b.y,r.x,r.y,0)){damage(b.n*(hot(11)?0.65:1));b.life=0;stopped=true}
+   if(dist(b,r)<21&&bridgePlaneClear(b,r)&&!solidBetween(b.x,b.y,r.x,r.y,0)){damage(b.n*(hot(11)?0.65:1));b.life=0;stopped=true}
    continue
   }
-  for(const e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&!hit.includes(e.id)&&!solidBetween(b.x,b.y,e.x,e.y,0)){
+  for(const e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&!hit.includes(e.id)&&bridgePlaneClear(b,e)&&!solidBetween(b.x,b.y,e.x,e.y,0)){
    strike(e,b.n,true);if(b.type===2)e.burn=r.t+2;if(b.type===3||b.boost)blast(e,90,35)
    if(!perk(6)){b.life=0;stopped=true;break}hit.push(e.id)
   }

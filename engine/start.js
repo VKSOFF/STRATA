@@ -82,8 +82,8 @@ const footCadence=new WeakMap()
 let footBuffers={},footRate=0,footVoices=0,lastFoot=[-Infinity,-Infinity]
 function footSurface(o,mode){
  if(!r)return 'metal'
- if(mode==='swim'||riverDepth(o.x,o.y,r.z))return 'water'
- if(bridgeAt(o.x,o.y,r.z))return 'wood'
+ if(mode==='swim'||actorDepth(o))return 'water'
+ if(deckOf(o))return 'wood'
  if(buildings.some(b=>insideBuilding(o.x,o.y,b)))return 'wood'
  return r.z>=6?'metal':'soil'
 }
@@ -294,15 +294,16 @@ function inputs(){
  if(['Tab','Space','Escape'].includes(k))e.preventDefault()
  keys[k]=true;if(e.repeat)return
  if(view==='raid'&&!menu&&['KeyQ','KeyH'].includes(k)){
-  if(quickMenu){quickMenu='';drawUI();return}
+  if(quickMenu){closeQuickMenu();return}
   const press=hold[k]={long:false}
   press.timer=setTimeout(()=>{if(hold[k]===press&&view==='raid'&&!menu&&r){press.long=true;setQuickMenu(k==='KeyQ'?'weapon':'medical')}},260)
   return
  }
- if(quickMenu){if(k==='Escape'||k==='Tab'){quickMenu='';drawUI()}else if(quickMenu==='weapon'&&['Digit1','Digit2','Digit3'].includes(k))click('KeyWeapon:'+['gun','alt','fists'][Number(k.slice(-1))-1]);return}
+ if(k==='Escape'&&view==='raid'){cancelHold();click(menu==='Пауза'?'close':'pause');return}
+ if(quickMenu){if(k==='Tab'){closeQuickMenu()}else if(['Digit1','Digit2','Digit3'].includes(k)){const j=Number(k.slice(-1))-1;if(quickMenu==='weapon')click('KeyWeapon:'+['gun','alt','fists'][j]);else {const option=medicalOptions()[j];if(option)click('med-choice:'+option.id)}}return}
 
  if(k==='Escape'||k==='Tab'){
- if(menu&&menu!=='Резонанс')click('close')
+ if(menu&&menu!=='Резонанс'&&menu!=='Пауза')click('close')
  else if(!menu&&view==='raid')click(k==='Tab'?'open:Груз':'pause')
  else if(!menu&&view==='ship')click(k==='Tab'?'open:Склад':'main')
  return
@@ -329,7 +330,7 @@ function inputs(){
  $('#ui').addEventListener('change',audioSlider)
  $('#ui').addEventListener('dblclick',e=>{
   const command=e.target.closest('button')?.dataset.a
-  if(menu==='Контейнер'&&command?.startsWith('inspect:box:'))click('take-box:item:'+command.split(':')[2])
+  if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
  let padPointer=null,firePointer=null,crouchPointer=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
@@ -363,7 +364,7 @@ function inputs(){
   if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
  }
  window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
- window.addEventListener('blur',()=>{cancelHold();quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
+ window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 function showConnectError(error){
@@ -409,9 +410,9 @@ async function start(){
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
- if(r&&view==='raid'&&(!menu||menu==='Контейнер')&&t-ts>10000){save();ts=t}
+ if(r&&view==='raid'&&menu!=='Пауза'&&t-ts>10000){save();ts=t}
  if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
- refreshHealingHUD();refreshWeaponHUD();paint(t/1000);requestAnimationFrame(frame)
+ refreshHealingHUD();refreshWeaponHUD();paint(t/1000);refreshQuickPosition();requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
 }

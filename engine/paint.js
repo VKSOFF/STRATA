@@ -43,43 +43,84 @@ function playerWidth(i,ship){
 const riverX=y=>expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
 const riverWidth=()=>expandedWorld()?108:85
 const bridges=[1560,3180]
-function bridgeAt(x,y,zone){
- return expandedWorld()&&zone<6&&bridges.some(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<154)
+const bridgeHalf=154,bridgeLane=41,bridgeRiseMax=33
+function bridgeId(x,y,zone){
+ return expandedWorld()&&zone<6?bridges.find(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<=bridgeHalf)||0:0
 }
+function bridgeAt(x,y,zone){return !!bridgeId(x,y,zone)}
 function riverDepth(x,y,zone){
- if(zone>=6||bridgeAt(x,y,zone))return 0;
+ if(zone>=6)return 0;
  const d=Math.abs(x-riverX(y)),bank=riverWidth();
  return d<bank*.647?2:d<bank?1:0;
 }
+// Unmarked old saves occupied the old flat bridge; keep those actors on the deck.
+function deckOf(o){const id=bridgeId(o.x,o.y,r?.z);return id&&(o.deck===undefined||o.deck===id)?id:0}
+function actorDepth(o){return deckOf(o)?0:riverDepth(o.x,o.y,r.z)}
+function deckRiseAt(x,id){return id?bridgeRiseMax*clamp((bridgeHalf-Math.abs(x-riverX(id)))/42,0,1):0}
+function deckRise(o){return deckRiseAt(o.x,deckOf(o))}
+function boxDeck(a){return a.deck!=null?deckOf(a):a.drop?deckOf(a):0}
+function bridgePlaneClear(a,b){return Math.abs(deckRise(a)-deckRise(b))<14}
 function polygon(points,color){
  c.fillStyle=color;c.beginPath();c.moveTo(points[0][0],points[0][1])
  for(let i=1;i<points.length;i++)c.lineTo(points[i][0],points[i][1])
  c.closePath();c.fill()
 }
-// A small cached directional height-map tint, never an opaque replacement of the floor texture.
+// Procedural hill lighting and displaced ground pixels: the elevation has a broad sunny
+// ridge, textured slope facets and a soft lee-side shadow. It remains walkable scenery.
 const reliefLight=[[150,159,93],[177,132,108],[160,171,93],[177,145,111],[138,151,186],[136,178,180]]
-const reliefTiles=new WeakMap()
+const reliefTiles=new WeakMap(),reliefTextures=new WeakMap()
+function reliefTexture(source){
+ if(!source)return null
+ if(reliefTextures.has(source))return reliefTextures.get(source)
+ try{
+  const v=surface(416),ctx=v.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false
+  ctx.drawImage(source,0,0,416,416)
+  const data=ctx.getImageData(0,0,416,416).data;reliefTextures.set(source,data);return data
+ }catch{return null}
+}
 function reliefTint(a){
- const scale=3,w=Math.ceil(a.rx*2.35/scale),h=Math.ceil(a.ry*2.35/scale),tile=surface(w,h)
+ const scale=3,w=Math.ceil(a.rx*2.7/scale),h=Math.ceil(a.ry*2.85/scale),tile=surface(w,h)
  const ctx=tile.getContext('2d'),img=ctx.createImageData(w,h),pixels=img.data
  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
  function height(u,v){
-  const ang=Math.atan2(v,u),d=Math.hypot(u,v)/(1+.09*Math.sin(ang*3+a.phase)+.06*Math.cos(ang*5-a.phase))
+  const ang=Math.atan2(v,u),d=Math.hypot(u,v)/(1+.12*Math.sin(ang*3+a.phase)+.09*Math.cos(ang*5-a.phase))
   const base=smooth(1-d)
-  return base*(.78+.22*Math.sin(u*3.1-v*2.2+a.phase)+.13*Math.cos(v*5.2+u))
+  // Smooth double-lobed crown with fine undulations instead of a polygonal plateau.
+  return Math.max(0,base*(.92+.19*Math.sin(u*4.3-v*2.2+a.phase)+.15*Math.cos(v*5.2+u)+.09*Math.sin(u*9+v*6+a.phase)))
  }
- const light=reliefLight[a.kind],shade=[10,19,37]
+ const texture=reliefTexture(r?.z>=6?media.steel:media.floor),light=reliefLight[a.kind],shade=[10,20,36]
+ const surfaceAt=(x,y)=>{const xx=((Math.floor(x)%416)+416)%416,yy=((Math.floor(y)%416)+416)%416,k=(yy*416+xx)*4;return texture?[texture[k],texture[k+1],texture[k+2]]:null}
  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const u=(i+.5-w/2)*scale/a.rx,v=(j+.5-h/2)*scale/a.ry,z=height(u,v)
-  if(z<=0)continue
+  const u=(i+.5-w/2)*scale/a.rx,projected=(j+.5-h/2)*scale/a.ry
+  const rise=Math.min(48,a.ry*.25);let v=projected
+  for(let refine=0;refine<3;refine++)v=projected+height(u,v)*rise/a.ry
+  const z=height(u,v)
+  // Shadow extends softly down-right beyond the mound; no hard edges or fake obstruction.
+  const shadow=height(u-.16,projected-.28),shadowAlpha=.46*smooth(shadow*2.4)
   const dx=(height(u+.022,v)-height(u-.022,v))/.044,dy=(height(u,v+.022)-height(u,v-.022))/.044
-  const slope=.57*dx+.82*dy,diff=clamp(slope,-1,1)
+  const slope=.60*dx+.80*dy,diff=clamp(slope*1.35,-1,1)
   const grain=((Math.imul(i+31,73856093)^Math.imul(j+77,19349663))>>>0)%17/16-.5
-  const color=diff>=0?light:shade
-  // Subtle 3-pixel dithering and stepped highlights read like pixel art, while the actual grass remains visible.
-  const alpha=Math.min(.48,(Math.abs(diff)*.42+z*.035+grain*.07)*smooth(z*9.5))
+  const mask=smooth(z*5.6)
+  if(mask<=0&&shadowAlpha<=0)continue
   const k=(j*w+i)*4
-  pixels[k]=color[0];pixels[k+1]=color[1];pixels[k+2]=color[2];pixels[k+3]=Math.max(0,Math.round(alpha*255))
+  if(texture){
+   const wx=a.x+(i+.5-w/2)*scale,wy=a.y+(j+.5-h/2)*scale
+   const ground=surfaceAt(wx+z*3,a.y+v*a.ry),dark=diff<0?Math.abs(diff):0,bright=Math.max(0,diff)
+   const terrace=(1-Math.abs(Math.sin(z*12.7+Math.sin(u*8+v*5)*.8)))*dark
+   const wear=smooth((terrace-.36)*2.1)*.36*smooth((z-.13)*5)
+   // Texture is lifted along the profile, then lit by a consistent upper-left sun;
+   // slight desaturation in shadow and warm glints on ridge keep the floor recognizable.
+   for(let q=0;q<3;q++){
+    const base=ground[q]*(.88+bright*.83-dark*.57)+light[q]*(.06+bright*.12)+grain*6
+    const lit=base*(1-wear)+[99,84,66][q]*wear
+    pixels[k+q]=Math.round(clamp(lit*(mask)+shade[q]*(1-mask),0,255))
+   }
+   pixels[k+3]=Math.round(255*Math.max(mask*.80,shadowAlpha*(1-mask)))
+  }else{
+   const color=diff>=0?light:shade
+   pixels[k]=color[0];pixels[k+1]=color[1];pixels[k+2]=color[2]
+   pixels[k+3]=Math.round(255*Math.max(shadowAlpha*(1-mask),Math.min(.76,(Math.abs(diff)*.62+z*.10+grain*.07)*mask)))
+  }
  }
  ctx.putImageData(img,0,0)
  return tile
@@ -143,15 +184,39 @@ function buildingRoof(b){
  rect(left-e,edge,w+e*2,2,light)
  label(['СКЛАД','ПОСТ','ГАРАЖ','РЕМБЛОК'][variant],x,edge-8,accent,12,'center')
 }
-function drawBridge(y){
+function bridgeSupports(y){
  const x=riverX(y)
- rect(x-165,y-49,330,105,'#182940')
- rect(x-160,y-43,320,91,'#59615d')
- for(let xx=x-157;xx<x+158;xx+=14){rect(xx,y-42,12,89,'#7c7568');rect(xx,y-35,2,74,'#9b9180')}
- for(const dy of [-52,49]){
-  rect(x-164,y+dy,328,4,'#afb09d')
-  for(let xx=x-158;xx<x+158;xx+=32)rect(xx,y+dy-5,6,10,'#505054')
+ // Shadow lies at water level; piers reach from the deck down into it.
+ rect(x-bridgeHalf,y-42,bridgeHalf*2,96,'#08172b65')
+ for(const xx of [x-103,x+103]){
+  rect(xx-10,y-38,19,bridgeRiseMax+86,'#192a3ba8')
+  rect(xx-7,y+24,13,31,'#4a4b50');rect(xx-7,y+20,4,36,'#748287')
+  rect(xx-13,y+54,25,4,'#102b4780')
  }
+}
+function bridgeDeck(y,railOnly=false){
+ const x=riverX(y),left=x-bridgeHalf,right=x+bridgeHalf
+ const profile=xx=>y-deckRiseAt(xx,y)
+ const fade=deckOf(r)!==y&&bridgeId(r.x,r.y,r.z)===y?.32:1
+ c.save();c.globalAlpha=fade
+ const bands=[left,left+42,right-42,right]
+ for(let i=0;i<bands.length-1;i++){
+  const a=bands[i],b=bands[i+1],ya=profile(a),yb=profile(b)
+  if(!railOnly){
+   polygon([[a,ya-47],[b,yb-47],[b,yb+47],[a,ya+47]],'#64605c')
+   polygon([[a,ya+43],[b,yb+43],[b,yb+55],[a,ya+55]],'#2a3545')
+   for(let xx=a+2;xx<b;xx+=10){
+    const zz=Math.min(b,xx+9),yy=profile(xx),end=profile(zz)
+    polygon([[xx,yy-43],[zz,end-43],[zz,end+43],[xx,yy+43]],'#81786a')
+    polygon([[xx,yy-41],[zz,end-41],[zz,end-38],[xx,yy-38]],'#a49a85')
+   }
+  }
+  // Rear railing behind occupants and front railing in its own foreground pass.
+  const side=railOnly?42:-42
+  polygon([[a,ya+side-7],[b,yb+side-7],[b,yb+side-11],[a,ya+side-11]],'#a8b2a7')
+  for(let xx=a+2;xx<b;xx+=20)rect(xx-2,profile(xx)+side-13,5,16,'#4d5862')
+ }
+ c.restore()
 }
 function waterRipples(x,y,width,t,phase=0){
  const pulse=Math.sin(t*5+phase),span=width*.46;
@@ -186,6 +251,7 @@ function swimmingPlayer(o,t,depth){
  }
  c.restore();waterRipples(o.x,o.y,width,t);
 }
+function ordinaryBoxWidth(){return expandedWorld()?39:33}
 function boxEmergence(depth){return depth===2?.15:depth===1?.25:1}
 function waterContainer(img,x,y,width,t,depth){
  const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
@@ -254,7 +320,7 @@ function meleeInHand(o,id,ship){
  c.restore()
 }
 function player(o,t,anchored=false){
- const depth=view==='raid'?riverDepth(o.x,o.y,r.z):0;
+ const depth=view==='raid'?actorDepth(o):0;
  const ship=view==='ship',id=ship?null:weaponId(o),armed=gun(id,o.g).clip>0;
  let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:armed?0:7;
  if(anchored)o={...o,x:0,y:0};
@@ -301,6 +367,7 @@ function mapHUD(){
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
  if(r.z<6)for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
+ if(expandedWorld()&&r.z<6)for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
  for(const o of buildings)icon(o,'building',big?5:3)
  for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
  for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
@@ -320,6 +387,106 @@ function mapHUD(){
   }
  }
 }
+// Decorative border only: terrain and movement bounds are unchanged.
+// Pixel tiles share world-space noise, so adjacent tiles have no seams or moving screen-space bands.
+const edgeScale=4,edgeTile=256,edgeDepth=150,edgeCache=new Map()
+const edgePalettes=[
+ [[15,29,43],[45,74,83],[93,123,132]],[[29,26,43],[79,61,73],[137,112,113]],
+ [[14,35,34],[42,78,61],[91,126,104]],[[32,29,40],[89,67,65],[148,115,98]],
+ [[24,25,48],[62,56,94],[115,105,145]],[[25,41,58],[67,100,124],[138,171,182]],
+ [[14,31,42],[48,77,91],[101,137,148]],[[32,29,37],[82,61,61],[149,106,91]],
+ [[15,19,40],[47,50,82],[113,119,154]],[[16,28,58],[55,75,120],[112,145,194]]
+]
+const edgeHash=(x,y,n=0)=>((Math.imul(x+279,374761393)^Math.imul(y+937,668265263)^Math.imul(n+39,1274126177))>>>0)
+function edgeRand(x,y,n=0){let a=edgeHash(x,y,n);a=Math.imul(a^(a>>>13),1274126177);return ((a^(a>>>16))>>>0)/4294967296}
+const edgeSmooth=v=>{v=clamp(v,0,1);return v*v*(3-2*v)}
+function edgeNoise(x,y,scale,n){
+ const x0=Math.floor(x/scale),y0=Math.floor(y/scale),u=edgeSmooth(x/scale-x0),v=edgeSmooth(y/scale-y0)
+ const a=edgeRand(x0,y0,n)*(1-u)+edgeRand(x0+1,y0,n)*u
+ const b=edgeRand(x0,y0+1,n)*(1-u)+edgeRand(x0+1,y0+1,n)*u
+ return a*(1-v)+b*v
+}
+const edgeDistance=(x,y)=>Math.min(x-40,y-40,W-40-x,H-40-y)
+function edgeCloud(x,y){
+ return .55*edgeNoise(x,y,170,11)+.28*edgeNoise(x,y,68,17)+.17*edgeNoise(x,y,25,31)
+}
+function edgeColor(a,b,t){return a.map((v,i)=>Math.round(v+(b[i]-v)*t))}
+function edgeSilhouette(ctx,x,y,width,height,col,forest,seed){
+ ctx.fillStyle=col
+ if(forest){
+  // Stepped, asymmetric conifers; crown and ground contact belong to the same silhouette.
+  const k=Math.round(width/2),lean=Math.floor((seed-.5)*width*.36)
+  const verts=[[x-1,y],[x-1,y-height*.13],[x-k,y-height*.13],[x-k*.48,y-height*.45],[x-k*.77,y-height*.45],[x-k*.29,y-height*.69],[x-k*.49,y-height*.69],[x+lean,y-height],[x+k*.47,y-height*.69],[x+k*.28,y-height*.69],[x+k*.84,y-height*.43],[x+k*.47,y-height*.43],[x+k,y-height*.13],[x+1,y-height*.13],[x+1,y]]
+  ctx.beginPath();for(let i=0;i<verts.length;i++){const [vx,vy]=verts[i].map(Math.round);i?ctx.lineTo(vx,vy):ctx.moveTo(vx,vy)}ctx.closePath();ctx.fill()
+ }else{
+  ctx.beginPath();ctx.moveTo(Math.round(x-width*.5),y);ctx.lineTo(Math.round(x-width*.29),Math.round(y-height*.57));ctx.lineTo(Math.round(x+width*(seed-.5)*.24),Math.round(y-height));ctx.lineTo(Math.round(x+width*.29),Math.round(y-height*.67));ctx.lineTo(Math.round(x+width*.54),y);ctx.closePath();ctx.fill()
+ }
+}
+function makeEdgeTile(tx,ty,zone){
+ const n=edgeTile/edgeScale,tile=surface(n),ctx=tile.getContext('2d'),[deep,mid,light]=edgePalettes[zone],forest=zone<6
+ ctx.imageSmoothingEnabled=false
+ const mask=ctx.createImageData(n,n),base=ctx.createImageData(n,n),fog=ctx.createImageData(n,n)
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const x=tx+(i+.5)*edgeScale,y=ty+(j+.5)*edgeScale,d=edgeDistance(x,y),cloud=edgeCloud(x,y)
+  const rough=(cloud-.5)*90
+  const depth=-d+rough,band=edgeSmooth((depth+85)/175),outside=edgeSmooth((depth+15)/130)
+  const tone=edgeColor(deep,mid,.13+.47*cloud+.23*edgeSmooth((depth+55)/155))
+  const k=(j*n+i)*4
+  // Ground transitions from transparent at the inner edge to opaque distant blue-green shadow.
+  base.data.set([...tone,Math.round(255*Math.max(band*.92,edgeSmooth((depth-5)/180)))],k)
+  // Volumetric pockets use anisotropic horizontal flow and broken strands, not vertical strips.
+  const stream=edgeNoise(x*1.03,y*2.7,170,43)*.67+edgeNoise(x,y*2.2,54,51)*.33
+  const veil=edgeSmooth((stream+.52*cloud-.45)/.65)
+  const lightMix=edgeColor(mid,light,.4+cloud*.45)
+  const wisps=band*(.12+.32*veil)*(.7+.3*outside)
+  fog.data.set([...lightMix,Math.round(wisps*255)],k)
+  // No decorative trunks in walkable ground, not even where the fog is uneven.
+  mask.data[k+3]=Math.round(255*edgeSmooth((-d-4)/31))
+ }
+ ctx.putImageData(base,0,0)
+ const silhouettes=surface(n),sc=silhouettes.getContext('2d');sc.imageSmoothingEnabled=false
+ // Two staggered layers share global deterministic anchors; distant pale shapes behind close dark forms.
+ for(const layer of [0,1]){
+  const spacing=layer?71:51
+  const startX=Math.floor((tx-110)/spacing),endX=Math.ceil((tx+edgeTile+110)/spacing)
+  const startY=Math.floor((ty-30)/spacing),endY=Math.ceil((ty+edgeTile+190)/spacing)
+  for(let gy=startY;gy<=endY;gy++)for(let gx=startX;gx<=endX;gx++){
+   const x=gx*spacing+edgeRand(gx,gy,5+layer)*spacing,y=gy*spacing+edgeRand(gx,gy,8+layer)*spacing,d=edgeDistance(x,y)
+   if(d>-(layer?48:155)||d<-(layer?360:740))continue
+   const seed=edgeRand(gx,gy,57+layer),height=(layer?112:78)*(0.73+.65*seed),width=height*(forest?.61:.82)
+   const color=edgeColor(deep,mid,layer?.16+.24*seed:.73+.18*seed)
+   sc.globalAlpha=layer?.72:.55
+   edgeSilhouette(sc,Math.round((x-tx)/edgeScale),Math.round((y-ty)/edgeScale),width/edgeScale,height/edgeScale,'rgb('+color.join(',')+')',forest,seed)
+  }
+ }
+ sc.globalAlpha=1
+ const maskTile=surface(n);maskTile.getContext('2d').putImageData(mask,0,0)
+ sc.globalCompositeOperation='destination-in';sc.drawImage(maskTile,0,0)
+ ctx.drawImage(silhouettes,0,0)
+ const fogTile=surface(n);fogTile.getContext('2d').putImageData(fog,0,0);ctx.drawImage(fogTile,0,0)
+ return tile
+}
+let edgeView
+function drawWorldEdge(x,y,width,height,zone){
+ if(x>=40+edgeDepth&&y>=40+edgeDepth&&x+width<=W-40-edgeDepth&&y+height<=H-40-edgeDepth)return
+ const x0=Math.floor(x/edgeTile)*edgeTile,y0=Math.floor(y/edgeTile)*edgeTile
+ const x1=Math.ceil((x+width)/edgeTile)*edgeTile,y1=Math.ceil((y+height)/edgeTile)*edgeTile
+ const key=W+':'+H+':'+zone+':'+[x0,y0,x1,y1].join(':')
+ if(edgeView?.key!==key){
+  // Stitch at native resolution before transforming: no fractional-pixel gaps between scaled tiles.
+  const canvas=surface((x1-x0)/edgeScale,(y1-y0)/edgeScale),ctx=canvas.getContext('2d')
+  ctx.imageSmoothingEnabled=false
+  for(let tx=x0;tx<x1;tx+=edgeTile)for(let ty=y0;ty<y1;ty+=edgeTile){
+   if(tx>=40+edgeDepth&&ty>=40+edgeDepth&&tx+edgeTile<=W-40-edgeDepth&&ty+edgeTile<=H-40-edgeDepth)continue
+   const tileKey=W+':'+H+':'+zone+':'+tx+':'+ty
+   let tile=edgeCache.get(tileKey)
+   if(!tile){tile=makeEdgeTile(tx,ty,zone);edgeCache.set(tileKey,tile);if(edgeCache.size>100)edgeCache.delete(edgeCache.keys().next().value)}
+   ctx.drawImage(tile,(tx-x0)/edgeScale,(ty-y0)/edgeScale)
+  }
+  edgeView={key,canvas}
+ }
+ c.drawImage(edgeView.canvas,x0,y0,x1-x0,y1-y0)
+}
 function paint(t){
  if(view==='main')return
  w=820;h=Math.round(820*innerHeight/innerWidth)
@@ -327,12 +494,14 @@ function paint(t){
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
  const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
- cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
+ cx=r.x-visibleW/2;cy=r.y-deckRise(r)-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
  for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
  rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
  for(const a of relief)if(Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
  if(r.z<6)for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth();rect(x-bank-5,y,bank*2+10,4,'#afe0da99');rect(x-bank,y,bank*2,4,'#3b7192eb');rect(x-bank*.647,y,bank*1.294,4,'#234b8cdb');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
- if(expandedWorld()&&r.z<6)for(const y of bridges)if(Math.abs(y-r.y)<visibleH/2+70)drawBridge(y)
+ const visibleBridges=expandedWorld()&&r.z<6?bridges.filter(y=>Math.abs(y-r.y)<visibleH/2+100):[]
+ for(const y of visibleBridges)bridgeSupports(y)
+ drawWorldEdge(cx,cy,visibleW,visibleH,r.z)
  const visibleBuilding=buildings.filter(a=>Math.abs(a.x-r.x)<visibleW/2+a.w/2+25&&Math.abs(a.y-r.y)<visibleH/2+a.h/2+130)
  for(const b of visibleBuilding)buildingFloor(b)
  const upright=(x,y,draw)=>{c.save();c.translate(x,y);c.scale(1,1/tilt);draw();c.restore()}
@@ -341,36 +510,46 @@ function paint(t){
   upright(a.x,a.y,()=>{sprite(atlas[a===home?8:10],0,10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',0,-128,mint,12,'center')})
  }
  let rows=[...scene,...visibleBuilding,...r.boxes.filter(a=>a.k!==15||!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+230&&Math.abs(a.y-r.y)<visibleH/2+295).sort((a,b)=>(a.h?a.y+a.h/2:a.y)-(b.h?b.y+b.h/2:b.y))
- for(const a of rows){
+ const drawRow=a=>{
   const {x,y,k}=a
-  if(a.h){buildingRoof(a);continue}
-  upright(x,y,()=>{
+  if(a.h){buildingRoof(a);return}
+  upright(x,y-(a.hp!=null||a===r?deckRise(a):a.w?0:deckRiseAt(x,boxDeck(a))),()=>{
    if(a===r){player(a,r.t,true);return}
    if(a.hp!=null){
     const boss=k>=4,l=boss?101:expandedWorld()?42:50
     if(a.flash>0)c.globalAlpha=.6
-    sprite(actor[8+k],0,0,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
-    c.globalAlpha=1;bar(-l/2,-l-12,l,a.hp/a.max,red)
-    if(boss||a.tag)label(a.tag||names[k],0,-l-17,gold,12,'center')
+    const depth=actorDepth(a),img=actor[8+k]
+    let head=l*img.height/img.width
+    if(depth){
+     const n=Math.max(1,Math.round(img.height*(depth===2?.46:.60))),height=l*n/img.width,phase=Math.sin(t*(a.moving?8:2.7)+a.id)
+     head=height;c.save();c.scale(-a.face||1,1);c.drawImage(img,0,0,img.width,n,-l/2,-height+phase*1.6,l,height);c.restore()
+     waterRipples(0,0,l,t,a.id);if(a.moving)waterRipples(0,5,l*.7,t+1,a.id)
+    }else sprite(img,0,0,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
+    c.globalAlpha=1;bar(-l/2,-head-10,l,a.hp/a.max,red)
+    if(boss||a.tag)label(a.tag||names[k],0,-head-15,gold,12,'center')
    }else if(a.w){
     if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
     sprite(atlas[k],0,0,a.w);c.globalAlpha=1
    }else{
-    const depth=k===15?0:riverDepth(x,y,r.z),size=k===15?82:expandedWorld()?54:45;
+    const depth=k===15||boxDeck(a)?0:riverDepth(x,y,r.z),size=k===15?82:ordinaryBoxWidth();
     if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
     else sprite(atlas[k],0,0,size);
     if(k===15&&!a.taken)label('◆',0,-90+Math.sin(t*4)*3,gold,13,'center')
    }
   })
  }
- for(let a of r.shots){const z=aimHeight()/tilt;c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-z);c.lineTo(a.x-a.vx*.023,a.y-z-a.vy*.023);c.stroke()}
+ const onBridge=a=>a===r||a.hp!=null?deckOf(a):!a.w&&!a.h&&boxDeck(a)
+ for(const a of rows)if(!onBridge(a))drawRow(a)
+ for(const y of visibleBridges)bridgeDeck(y)
+ for(const a of rows)if(onBridge(a))drawRow(a)
+ for(const y of visibleBridges)bridgeDeck(y,true)
+ for(let a of r.shots){const z=aimHeight()/tilt+deckRise(a);c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-z);c.lineTo(a.x-a.vx*.023,a.y-z-a.vy*.023);c.stroke()}
  for(let a of fx)if(a.rad)circle(a.x,a.y,a.rad*(1-a.life/.28),'#ffb43288',true);else label(a.text,a.x,a.y+a.life*60-43,gold)
  let night=clamp(.24-.45*sun(),0,.52)
  if(night){
  let grad=c.createRadialGradient(r.x,r.y,34,r.x,r.y,r.lights?(r.g.m6!=null?425:320):145)
  grad.addColorStop(0,'#1b164000');grad.addColorStop(1,'rgba(8,12,59,'+night+')');rect(cx,cy,visibleW,visibleH,grad)
  }
- for(let j=0;j<20;j++){let d=j*6,col='#b4c5ec19';rect(-500,cy,620-d,visibleH,col);rect(W-120+d,cy,600,visibleH,col);rect(cx,-600,visibleW,720-d,col);rect(cx,H-120+d,visibleW,650,col)}
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
  let a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2

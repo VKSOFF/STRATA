@@ -25,7 +25,21 @@
 .device-code{display:flex;gap:.5em;flex-wrap:wrap;align-items:center}.device-code input{min-width:0;flex:1;background:#08091e;color:#ffc15c;padding:.65em;border:1px solid #625a87;font:inherit;user-select:text;touch-action:auto}
 .weapon-switch{position:absolute;left:1.5%;top:38%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.22em;width:min(36vw,30em);font-size:.77em;pointer-events:none}.weapon-switch button{min-width:0;display:grid;gap:.12em;padding:.35em .45em;background:#171c32e8;pointer-events:auto;font-weight:600;overflow-wrap:anywhere;line-height:1.16}.weapon-switch button small{color:#c3b9dd;font-size:.81em;margin:0}.weapon-switch button.sel{border-color:#ffc85a;background:#3c3854;color:#fff4af}.weapon-switch button:disabled{opacity:.55}.weapon-switch button span{font-size:.91em}
 @media(max-height:520px){.weapon-switch{top:35%;width:min(43vw,29em);font-size:.73em}.weapon-switch button{padding:.24em .35em}}
-.weapon-switch{display:flex;flex-direction:column;top:37%;width:min(22vw,15em);gap:.25em}.weapon-switch .quick-trigger{font-size:.77em;padding:.35em .5em;background:#151932da}.quick-menu{position:absolute;left:2%;top:43%;width:min(38vw,26em);max-height:51dvh;overflow:auto;background:#11132af7;border:1px solid #ffc85a;border-radius:4px;padding:.65em;pointer-events:auto;font-size:.86em;z-index:3;box-shadow:0 3px 14px #080320}.quick-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:.3em}.quick-title button{padding:.25em .6em}.quick-options{display:grid;gap:.3em;margin:.4em 0}.quick-options button{padding:.4em .6em}.quick-options button small{display:inline;margin-right:.45em}.raid-compare{color:#bdc5de;margin:.3em 0}.raid-compare small{display:block}
-@media(max-height:520px){.weapon-switch{top:36%;width:min(24vw,16em)}.quick-menu{left:28%;top:21%;width:min(45vw,22em);max-height:67dvh;font-size:1em}}
+.weapon-switch{display:flex;flex-direction:column;top:37%;width:min(22vw,15em);gap:.25em}.weapon-switch .quick-trigger{font-size:.77em;padding:.35em .5em;background:#151932da}/* Clear-centred radial picker; the camera projection supplies the anchor in CSS pixels. */
+.quick-menu.radial-menu{position:fixed;left:50%;top:50%;width:calc(2 * var(--radius));height:calc(2 * var(--radius));--radius:clamp(68px,min(22vh,14vw),165px);transform:translate(-50%,-50%);pointer-events:none;z-index:5;font-size:clamp(11px,1vw,17px)}
+.radial-ring{position:absolute;inset:0;border:2px solid #ffc85a88;border-radius:50%;box-shadow:0 0 0 5px #11132a77,0 0 0 1px #11132a77 inset}
+.radial-slot{position:absolute;transform:translate(-50%,-50%);width:clamp(105px,min(18vw,22vh),200px);pointer-events:none}
+.radial-slot button{display:grid;place-items:center;gap:.12em;text-align:center;width:100%;min-height:44px;padding:.42em .45em;line-height:1.15;background:#151932f5;pointer-events:auto;overflow-wrap:anywhere;box-shadow:0 2px 6px #080320}
+.radial-slot button small{font-size:.77em;line-height:1.15}.radial-slot button.sel{background:#39375b;border-color:#ffc85a;color:#fff4af}.radial-slot button:hover{border-color:#ffc85a}
+.radial-footer{position:absolute;top:calc(100% + .38em);left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;pointer-events:none}
+.radial-footer small{line-height:1.2;color:#fff4af;text-shadow:0 1px 3px #000;white-space:nowrap}
+.radial-footer button{font-size:.78em;padding:.35em .6em;pointer-events:auto}
+.radial-empty{position:absolute;top:0;left:50%;transform:translate(-50%,-50%);background:#151932f5;padding:.5em;white-space:nowrap;border:1px solid #656487;border-radius:4px}
+.raid-compare{color:#bdc5de;margin:.3em 0}.raid-compare small{display:block}
+@media(max-height:520px){.weapon-switch{top:36%;width:min(24vw,16em)}.quick-menu.radial-menu{--radius:clamp(62px,21vh,105px);font-size:clamp(10px,1.3vw,13px)}.radial-slot{width:clamp(95px,17vw,126px)}.radial-footer button{font-size:.86em;padding:.25em .6em}}
 .hud .heal-hud{white-space:normal;max-width:23em;overflow-wrap:anywhere;line-height:1.15;text-align:left}.quick-menu .weapon-slot{gap:.15em}
 @media(max-height:520px){.hud .heal-hud{max-width:20em}}
+.loot-toolbar .loot-actions{flex-wrap:wrap;min-width:0;flex-shrink:1}.loot-toolbar .loot-notice{min-width:5em}.loot-actions [data-a="leave-box:selected"]{border-color:#72ebca;color:#bcf4e3}.loot-actions [data-a="leave-box:selected"]:disabled{opacity:.42}
+@media(max-height:520px){.loot-toolbar{gap:.3em}.loot-actions{gap:.25em}.loot-actions button{font-size:.77em}}
+.raid-pause-button{border-color:#ffc15c;color:#ffc15c;min-width:2.2em;text-align:center}
+

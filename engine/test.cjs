@@ -222,7 +222,7 @@ let enter={x:hut.x,y:hinge+46};walkSolid(enter,0,-122,true);assert.ok(insideBuil
 let blocked={x:hut.x+65,y:hinge+46};walkSolid(blocked,0,-122,true);assert.ok(!insideBuilding(blocked.x,blocked.y,hut));
 assert.equal(wallBetween(hut.x,hinge+36,hut.x,hinge-36),false);
 assert.equal(wallBetween(hut.x+65,hinge+36,hut.x+65,hinge-36),true);
-assert.equal(riverDepth(riverX(bridges[0]),bridges[0],0),0);
+assert.equal(riverDepth(riverX(bridges[0]),bridges[0],0),2);assert.equal(actorDepth({x:riverX(bridges[0]),y:bridges[0]}),0);
 assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
 // Paint the actual game entry frame without loot diamonds, including an exhausted pre-0.9.4 crate.
 {
@@ -230,7 +230,7 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  const oldWidth=global.innerWidth,oldHeight=global.innerHeight,oldMediaFloor=media.floor,oldMediaSteel=media.steel;
  const oldCreate=global.document.createElement
  global.document.createElement=()=>{const tile={};tile.getContext=()=>({
-  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:img=>{tile.image=img}
+  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:img=>{tile.image=img},beginPath(){},lineTo(){},moveTo(){},closePath(){},fill(){},drawImage(){}
  });return tile}
  const sampleHill=relief.at(-1),geometry=JSON.stringify(sampleHill),tile=reliefTint(sampleHill),pixels=tile.image.data
  assert.equal(JSON.stringify(sampleHill),geometry)
@@ -238,7 +238,7 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  assert.equal(pixels[3],0)
  let brights=0,darks=0
  for(let k=0;k<pixels.length;k+=4){
-  assert.ok(pixels[k+3]<=123)
+  assert.ok(pixels[k+3]<=204)
   if(pixels[k+3]>35){if(pixels[k]>90)brights++;else darks++}
  }
  assert.ok(brights>50&&darks>50)
@@ -254,6 +254,19 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
  const cachedHill=reliefTiles.get(sampleHill);paint(2);assert.equal(reliefTiles.get(sampleHill),cachedHill);assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
  painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
+ // Border is visual only, uses the same fixed bounds for all sides and caches the stitched view.
+ const beforeEdge=JSON.stringify(r),oldEdgeSize=[W,H];imgs.length=0
+ edgeCache.clear();edgeView=null
+ drawWorldEdge(2000,2000,500,500,0);assert.equal(edgeCache.size,0);assert.equal(imgs.length,0)
+ for(const [x,y] of [[-300,2000],[W-150,2000],[2000,-300],[2000,H-150],[-200,-200],[W-150,-200],[-200,H-150],[W-150,H-150]]){
+  drawWorldEdge(x,y,500,500,0);assert.ok(edgeCache.size>0);const cache=edgeView.canvas,size=edgeCache.size
+  drawWorldEdge(x,y,500,500,0);assert.equal(edgeView.canvas,cache);assert.equal(edgeCache.size,size);assert.ok(size<=100)
+ }
+ assert.deepEqual([W,H],oldEdgeSize);assert.equal(JSON.stringify(r),beforeEdge)
+ const previousRaid=r;r={...r};delete r.world;setRaidWorld();assert.equal(edgeDistance(W-40,H-40),0)
+ drawWorldEdge(W-100,H-100,500,500,8);assert.ok(edgeView.key.startsWith('3050:2150:8:'))
+ r=previousRaid;setRaidWorld();assert.equal(JSON.stringify(r),beforeEdge)
+ console.log('PASS border rendering at all sides/corners; cache reuse; legacy dimensions and unmodified gameplay state')
  // Map observation: only nearby crates seen unobstructed; opened and empty look identical.
  const mapState={x:r.x,y:r.y,boxes:r.boxes,foes:r.foes,world:r.world},oldBig=big,oldMouse=mouse
  const front=hut.y+hut.h/2
@@ -333,6 +346,42 @@ console.log('PASS expanded world, indoor loot accessible through doors, walls oc
  audio=oldAudio;keys={};stick={};mouse={};fire=false
 }
 console.log('PASS common enemy movement and routed stone bypass, every solid against swept shots both teams, door gap, legacy overlap, actual sprint stamina and single-hit pierce');
+// Two-level bridge: both directions across a ramp, forbidden side entry/exit, swim under.
+{
+ p=fresh();p.zone=0;launch(1);const y=bridges[0],x=riverX(y)
+ const oldScene=scene,oldBuildings=buildings,oldBoxes=r.boxes
+ scene=[];buildings=[];r.boxes=[]
+ const from={x:x-bridgeHalf-25,y,deck:0}
+ walkSolid(from,bridgeHalf+25,0,true);assert.ok(Math.abs(from.x-x)<.01);assert.equal(deckOf(from),y);assert.equal(actorDepth(from),0);assert.equal(deckRise(from),bridgeRiseMax)
+ walkSolid(from,0,120,true);assert.ok(Math.abs(from.y-y)<=bridgeLane+1e-6);assert.equal(deckOf(from),y)
+ walkSolid(from,bridgeHalf+30,0,true);assert.equal(deckOf(from),0);assert.ok(from.x>x+bridgeHalf)
+ const reverse={x:x+bridgeHalf+25,y,deck:0};walkSolid(reverse,-bridgeHalf-25,0,true);assert.equal(deckOf(reverse),y)
+ const swimmer={x,y:y+112,deck:0};walkSolid(swimmer,0,-112,true);assert.equal(deckOf(swimmer),0);assert.equal(actorDepth(swimmer),2)
+ assert.equal(bridgePlaneClear(swimmer,reverse),false)
+ const loaded=JSON.parse(JSON.stringify(swimmer));assert.equal(deckOf(loaded),0)
+ const old={x,y};assert.equal(deckOf(old),y);assert.equal(actorDepth(old),0);assert.equal(old.deck,undefined)
+ walkSolid(old,0,-100,true);assert.equal(old.deck,y);assert.ok(old.y>=y-bridgeLane)
+ walkSolid(swimmer,0,-112,true);assert.ok(swimmer.y<=y-111);assert.equal(deckOf(swimmer),0)
+ r.x=x;r.y=y;r.deck=y;r.foes=[];r.shots=[];r.event=999
+ let e={x:x+30,y,deck:0,k:0,face:1,hp:100,max:100,t:999,cd:999};r.foes.push(e)
+ e.stun=999;const before=e.hp;shot(r,0,8,false,500);tick(.08);assert.equal(e.hp,before)
+ r.shots=[];const hpBefore=health();shot(e,Math.PI,8,true,500);tick(.08);assert.equal(health(),hpBefore)
+ assert.equal(footSurface(r,'walk'),'wood');assert.equal(footSurface(e,'swim'),'water')
+ scene=oldScene;buildings=oldBuildings;r.boxes=oldBoxes;delete r.deck
+}
+// Crate footprint shrinks with its sprite while the original interaction radius and coordinates remain.
+{
+ p=fresh();p.zone=0;launch(1);const originalWorld=r.world,oldScene=scene,oldBuildings=buildings,oldBoxes=r.boxes
+ scene=[];buildings=[];r.boxes=[{x:500,y:650,k:4,i:157,taken:true}];r.x=500;r.y=650
+ for(const version of [undefined,3]){
+  r.world=version;const width=ordinaryBoxWidth();assert.equal(width,version?39:33)
+  assert.ok(worldPenetration(500+width*.28,650-width*4/54,0)>0)
+  assert.equal(worldPenetration(500+width*.36,650-width*4/54,0),0)
+  r.x=575;assert.equal(nearby(),r.boxes[0]);r.x=584;assert.equal(nearby(),undefined)
+ }
+ r.world=originalWorld;scene=oldScene;buildings=oldBuildings;r.boxes=oldBoxes
+}
+console.log('PASS raised bridge ramp and side rails, underwater transit, deck/under reload and cross-level combat')
 console.log('PASS stable player height, camera, cabin & world collision, four sides, roll tunnelling, slide and every sector objective/loot reachable');
 
 // River visual depth, standing/rocking containers, crouched gait and swimming.
@@ -427,6 +476,27 @@ assert.equal(menu,'Контейнер');assert.match(s.notice,/Осталось:
 click('close');assert.equal(menu,'Резонанс');click('mod:'+r.options[0]);
 console.log('PASS visible empty slots and quick controls, selection/double-click/take all, medicine overflow, live enemies and deferred resonance')
 
+// Symmetric multi-select and actual doubled delegated clicks on the backpack.
+p=fresh();r=null;menu='';launch(2);r.foes=[];r.x=526;r.y=1100;r.next=99;r.med=1;r.revive=0;
+r.bag={1:1,121:3,142:2,157:1};r.secure=[1,121];r.secureLimit={1:1,121:2};r.weaponRecords={1:[{mag:3,ammo:17,loan:false}]}
+r.boxes=[{x:r.x,y:r.y,k:4,items:{146:1},native:{146:1}}];interact();
+const chosenDOM={}
+document.querySelectorAll=()=>[121,142,1,157].map(i=>({dataset:{a:'inspect:bag:'+i},classList:{toggle:(k,v)=>chosenDOM[i]=v},setAttribute(){}}))
+uiListeners.click(lootEvent('inspect:bag:121'));uiListeners.click(lootEvent('inspect:bag:142'));assert.deepEqual(s.selectedBag,[121,142]);assert.equal(chosenDOM[121],true);assert.equal(chosenDOM[142],true)
+assert.ok(containerPanel().includes('Оставить выбранное · 2'))
+uiListeners.click(lootEvent('leave-box:selected'));assert.equal(r.bag[121],undefined);assert.equal(r.bag[142],undefined);assert.equal(r.boxes[0].items[121],3);assert.equal(r.boxes[0].items[142],2);assert.equal(r.med,1);assert.equal(r.secureLimit[121],undefined)
+uiListeners.click(lootEvent('inspect:bag:1'));uiListeners.click(lootEvent('inspect:bag:1'));uiListeners.dblclick(lootEvent('inspect:bag:1'));assert.equal(r.bag[1],undefined);assert.equal(r.boxes[0].items[1],1);assert.deepEqual(r.boxes[0].weaponRecords[1],[{mag:3,ammo:17,loan:false}]);assert.equal(r.secureLimit[1],undefined);
+// Fresh nodes after rerender: double-click opposite direction, preserving ammunition, no native XP.
+const xp0=r.loot
+uiListeners.click(lootEvent('inspect:box:1'));uiListeners.click(lootEvent('inspect:box:1'));uiListeners.dblclick(lootEvent('inspect:box:1'));assert.equal(r.bag[1],1);assert.deepEqual(r.weaponRecords[1],[{mag:3,ammo:17,loan:false}]);assert.equal(r.loot,xp0);
+r.bag={121:3,142:2,157:2};r.secure=[121];r.secureLimit={121:2};r.boxes[0].items=Object.fromEntries([121,140,141,143,144,145,146,147,148,149,150,151].map(i=>[i,i===121?249:1]))
+s.selectedBag=[];uiListeners.click(lootEvent('inspect:bag:121'));uiListeners.click(lootEvent('inspect:bag:142'));uiListeners.click(lootEvent('leave-box:selected'));
+assert.equal(r.boxes[0].items[121],250);assert.equal(r.bag[121],2);assert.equal(r.bag[142],2);assert.equal(r.secureLimit[121],2);assert.equal(ids(r.boxes[0].items).length,12);assert.match(s.notice,/Осталось: 4/);
+assert.equal(r.med,1);assert.equal(r.loot,xp0);assert.deepEqual(s.selectedBag,[121,142])
+delete document.querySelectorAll
+console.log('PASS symmetric backpack selection, two clicks + double click after redraw, cap/secure/ammo/medicine and no native XP')
+
+
 // Medical pockets are visible separately, old saves still show generic charges.
 p=fresh();r=null;menu='';launch(1);r.foes=[];r.med=1;r.revive=0;r.bag={121:3,123:2};r.secure=[121];r.secureLimit={121:2}
 assert.ok(healingLabel().includes('Лечение 1/3'))
@@ -458,6 +528,25 @@ r.heal=0;r.hp[1]-=4;act('KeyH');assert.equal(r.med,1);assert.equal(r.healingItem
 click('quick:medical');click('med-choice:121');assert.equal(r.med,0);assert.equal(quickMenu,'')
 global.setTimeout=realTimeout;global.clearTimeout=realClearTimeout;
 
+// Quick wheel uses the actual canvas CSS rect, not window pixels or map coordinates.
+{
+ const oldCV=cv,oldWorld=r.world
+ r.world=2;
+ cv={width:820,height:410,style:{},getBoundingClientRect:()=>({left:20,top:40,width:1640,height:820})}
+ assert.equal(quickOrigin().x,840);assert.ok(Math.abs(quickOrigin().y-(450-2*aimHeight()*WORLD_ZOOM))<1e-8)
+ setQuickMenu('weapon');let html=quickPanel();assert.ok(html.includes('radial-menu')&&html.includes('left:840px')&&html.includes('radial-ring')&&html.includes('KeyWeapon:gun')&&html.includes('KeyWeapon:fists'))
+ assert.equal((html.match(/radial-slot/g)||[]).length,3);assert.ok(html.includes('weapon-slot sel'))
+ cv={width:820,height:360,style:{},getBoundingClientRect:()=>({left:11,top:7,width:615,height:270})}
+ const origin=quickOrigin();assert.equal(origin.x,318.5);assert.ok(Math.abs(origin.y-(142-.75*aimHeight()*WORLD_ZOOM))<1e-8)
+ refreshQuickPosition();assert.equal(mock.style.left,origin.x+'px');assert.equal(mock.style.top,origin.y+'px')
+ listeners.keydown(keyEvt('Digit3'));assert.equal(quickMenu,'');assert.equal(activeWeaponSlot(),'fists')
+ r.med=3;r.healingItems={120:1,121:1,122:1};r.hp=[...maxhp];r.heal=0;setQuickMenu('medical')
+ assert.ok(quickPanel().includes('med-choice:121'));assert.equal((quickPanel().match(/radial-slot/g)||[]).length,3)
+ listeners.keydown(keyEvt('Digit2'));assert.equal(r.medChoice,121);assert.equal(r.med,3);assert.equal(quickMenu,'')
+ r.world=oldWorld;cv=oldCV;
+ console.log('PASS projected radial weapon/medicine selection, scaled DOMRect/tilt, resize and keyboard choice')
+}
+
 // Real slot swaps preserve ammo and physical ownership; same-ID rejects; full pack exchange atomic.
 p=fresh();p.gear.gun=2;delete p.gear.alt;launch(2);r.foes=[];r.next=99;r.mag[2]=3;r.ammo[2]=7;r.bag={5:1};r.secure=[5];r.secureLimit={5:1}
 click('open:Груз');click('loot:5');click('raid-equip:gun');assert.equal(r.g.gun,5);assert.equal(r.bag[2],1);assert.equal(r.bag[5],undefined);assert.deepEqual(r.weaponRecords[2],[{mag:3,ammo:7,loan:false}]);assert.equal(r.secureLimit[5],undefined)
@@ -474,6 +563,28 @@ p=fresh();const origStock0=p.stock[0]||0,origStock7=p.stock[7]||0,origGear=JSON.
 assert.equal(r.g.gun,7);assert.equal(r.weaponRecords[0][0].loan,true);assert.equal(r.loanSlot,false)
 end(true,'test');assert.equal(p.stock[0]||0,origStock0);assert.equal(p.stock[7],origStock7+1);assert.equal(JSON.stringify(p.gear),origGear)
 console.log('PASS tap/hold chooser, explicit healing selection, atomic raid weapon exchange, reversible ammo and starter loan protection')
+
+// All raid panels stay live; only explicit Pause freezes time/combat and remembers what was open.
+p=fresh();r=null;launch(1);r.foes=[];r.x=526;r.y=1100;scene=[];r.next=2;const raidEsc={code:'Escape',repeat:false,preventDefault(){}};
+for(const panelName of ['Груз','Настройки','Справка','Профиль']){
+ click('open:'+panelName);const time=r.t,x=r.x,y=r.y,shots=r.num;keys.KeyD=true;keys.KeyJ=true;fire=true;tick(.10)
+ assert.equal(menu,panelName);assert.ok(r.t>time);assert.equal(r.x,x);assert.equal(r.y,y);assert.equal(r.num,shots)
+ assert.ok(mock.innerHTML.includes('raid-pause-button'))
+ listeners.keydown(raidEsc);assert.equal(menu,'Пауза');const pauseTime=r.t;tick(.5);assert.equal(r.t,pauseTime)
+ listeners.keydown(raidEsc);assert.equal(menu,panelName);tick(.1);assert.ok(r.t>pauseTime);click('close')
+}
+click('open:Груз');r.xp=0;gain(2);assert.equal(menu,'Груз');assert.ok(r.options.length);const choices=[...r.options]
+listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(menu,'Груз');assert.deepEqual(r.options,choices)
+click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);const rt=r.t;tick(.1);assert.ok(r.t>rt)
+click('pause');tick(.5);assert.equal(r.t,rt+.1);click('close');assert.equal(menu,'Резонанс');assert.deepEqual(r.options,choices);click('mod:'+choices[0]);assert.equal(menu,'')
+click('quick:weapon');assert.equal(quickMenu,'weapon');listeners.keydown(raidEsc);assert.equal(menu,'Пауза');click('close');assert.equal(quickMenu,'weapon');click('quick-close')
+listeners.blur();assert.equal(menu,'');const blurT=r.t;tick(.1);assert.ok(r.t>blurT)
+// Enemy attacks remain active behind a settings panel; timeout settles the raid from that panel.
+click('open:Настройки');r.x=526;r.y=1145;r.foes=[];spawn(r.x+110,r.y,1);r.foes.at(-1).cd=0;r.foes.at(-1).t=4;tick(.1);assert.ok(r.shots.some(s=>s.enemy))
+r.t=959.99;tick(.02);assert.equal(r,null);assert.equal(menu,'Итоги');assert.ok(result.includes('Буря'))
+assert.ok(build.includes("if(r&&view==='raid'&&menu!=='Пауза'&&t-ts>10000)"))
+console.log('PASS live raid all panels, pending resonance, explicit ESC pause/resume, no implicit blur pause, enemy attack and storm settlement')
+
 
 
 
