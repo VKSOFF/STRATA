@@ -31,13 +31,42 @@ add('junk','Кружка|Мультитул|Компас|Карманные ча
 add('blueprint',range(12).map(i=>'Схема №'+(i+1)),.1,4900)
 add('key','Служебная карта|Ключ от шахты|Инженерный пропуск|Ключ диспетчера|Чип доступа|Мастер-ключ',.1,3600)
 add('log','Лента диспетчера|Запись смотрителя|Полевой дневник|Скважина 17|Отчёт геолога|Последний вылет|Протокол сна|Код запуска|Чертёж лифта|Финальная передача|Ядро проходчика|Сердце часового|Яйцо матки|Печать капитана',.3,520)
+// Keep the historic numeric IDs allocated. Only the original suit ID in each rarity is a new item.
+function canonicalItem(i){return Number.isInteger(i)&&i>=95&&i<=109?97+3*Math.floor((i-95)/3):i}
+for(let i=95;i<=109;i++)if(i!==canonicalItem(i)){
+ const suit=D[canonicalItem(i)];D[i]={...suit,id:i,legacy:true,canonical:suit.id,trade:false}
+}
+const activeItems=D.filter(d=>!d.legacy)
+// One-for-one conversions retain all items, without changing unrelated IDs, progress or cash.
+function migrateSuitCounts(o){
+ if(!o)return;
+ for(const i of ids(o)){const j=canonicalItem(i);if(j!==i){o[j]=(o[j]||0)+o[i];delete o[i]}}
+}
+function migrateSuitRefs(a){return Array.isArray(a)?[...new Set(a.map(canonicalItem))]:a}
+function migrateSuitState(state){
+ if(!state)return;
+ migrateSuitCounts(state.stock);
+ for(const g of [state.gear,state.raid?.g])if(g&&g.armor!=null)g.armor=canonicalItem(g.armor);
+ for(const i of ids(state.wear||{})){const j=canonicalItem(i);if(j!==i){state.wear[j]=Math.max(state.wear[j]||0,state.wear[i]);delete state.wear[i]}}
+ for(const prop of ['fav','lock'])if(Array.isArray(state[prop]))state[prop]=migrateSuitRefs(state[prop]);
+ for(const job of state.jobs||[])job.i=canonicalItem(job.i);
+ const a=state.raid;if(!a)return;
+ // A previously protected old stack must not silently insure a different unprotected stack of the same new suit.
+ const protectedCounts={};for(const i of new Set(a.secure||[])){const j=canonicalItem(i);protectedCounts[j]=(protectedCounts[j]||0)+Math.min(a.bag?.[i]||0,a.secureLimit?.[i]??Infinity)}
+ migrateSuitCounts(a.bag);
+ if(Array.isArray(a.secure)){
+  a.secure=migrateSuitRefs(a.secure);
+  for(const [key,n] of Object.entries(protectedCounts)){const i=+key;if(i>=95&&i<=109&&n<(a.bag?.[i]||0))(a.secureLimit??={})[i]=n}
+ }
+ for(const b of a.boxes||[]){b.i=canonicalItem(b.i);migrateSuitCounts(b.items);migrateSuitCounts(b.native)}
+}
 const maps='Жилой сектор|Грузовой терминал|Северный лес|Буровой комплекс|Обогатительная фабрика|Военный аэродром|Подземная лаборатория|Реакторный комплекс|Сверхглубокая шахта|Орбитальная станция'.split('|')
 const stories=['В посёлке все часы остановились в 04:17. Последняя смена увела детей к терминалу.','Медицинские контейнеры с людьми отправили в лес. Получатель засекречен.','В корнях деревьев слышен сигнал. На коре выжжены номера скважин.','Из скважины прозвучал голос диспетчера, погибшего за год до аварии.','Кристаллы записывают нервные импульсы. Образцы забрали военные.','Пилоты вскрыли лабораторию, узнав, что приказ об эвакуации поддельный.','Тысячи людей погружены в сон. Машины приняли их общую память за командира.','Если разомкнуть контур реактора, сигнал пробуждения дойдёт до шахты.','Ядро передало код возврата. Осталось включить передатчик на орбите.','Внизу снова идут часы. В эфире звучат имена проснувшихся. Колония жива.']
 const floors=[1,1,1,2,2,1,4,2,6,3],bossNames=['Проходчик','Часовой','Матка','Командир'],maxhp=[35,85,70,50,50,65,65],parts=['Голова','Грудь','Живот','Левая рука','Правая рука','Левая нога','Правая нога']
 const skills=['Спринт +18%','Силы +35','Ноша +8 кг','Рывок дешевле на 50%','Перезарядка −25%','Урон +12%','Патроны +50%','Первый удар +50%','Щит +20','Лечение ×2','Одно воскрешение','Защита от взрывов','Шаги тише','Маскировка ночью','Тихий выстрел','Тень после рывка','Износ вдвое ниже','Детали в ящиках','Взлом шлюзов','Урон роботам +30%','Дальний сканер','Опыт за маяки ×2','Ещё один перевыбор','Взлёт быстрее на 3 с']
 const effects=['Импульс|Рывок заряжает двойной выстрел','Метка|Повторные попадания сильнее на 25%','Сборка|Убийства дают 8 брони','Тень|Рывок скрывает на 2 секунды','Скорость|После победы скорость +40%','Дубль|Дополнительная пуля за выстрел','Осколки|Снаряды пробивают цель','Реакция|Побеждённые цели взрываются','Резерв|Каждая победа даёт 6 патронов','Разряд|Перезарядка оглушает соседей','Наниты|Усиленное лечение','Пульс|Без щита урон +55%','Регенерация|Лечение вне боя','Радар|Все тайники на карте','Рама|Дополнительно 5 слотов и 8 кг','Сплав|Износ остановлен','Перегрузка|Урон +60%, входящий урон +25%','Сорвиголова|Скорость +30%','Очередь|Темп огня +50%','Шунт|Перезарядка вдвое быстрее','Хищник|Добивание слабых врагов','Контур|Плюс 50 брони','Каток|Перекат наносит урон','Холод|Попадания замедляют','Сапёр|Взрывы шире на 45%','До рассвета|Пережить смертельный удар','Стимулятор|Выносливость удвоена','Залп|Каждая пятая пуля тройная','Критик|Шанс двойного урона 25%','Дрейф|Прыжки не тратят сил'].map(x=>x.split('|'))
 const combos=[[0,1,'Гроза','Взрывной удар после рывка'],[1,2,'Сталь','За метку +20 щита'],[3,4,'Засада','Двойной урон из тени'],[5,6,'Триада','Третий выстрел'],[7,24,'Сверхновая','Урон взрыва ×2'],[8,9,'Индукция','Разряд ранит'],[10,12,'Ремонт','Лечение чинит щит'],[11,16,'Ярость','Без щита урон ×2'],[13,14,'Курьер','Вес груза вдвое меньше'],[15,18,'Стабилизатор','Урон +30%'],[17,22,'Таран','Двойной урон рывка'],[19,27,'Шквал','Тройной урон каждый третий выстрел'],[20,23,'Хрупкость','Бонус по замедленным целям'],[21,25,'Бастион','Полное возрождение'],[26,29,'Полет','Рывок без задержки']]
-function fresh(){return {cash:15000,tokens:2,stock:{0:1,38:1,95:1,110:1,120:4,123:2,142:7,157:9,172:5},gear:{gun:2,alt:0,round:46,bomb:132,armor:96,bag:112,safe:111},xp:0,level:1,points:1,known:[0,4],hot:[0,4],wear:{},plans:[],logs:[],jobs:[],work:1,storage:1,fav:[],lock:[],stats:[0,0,0,0,0],daily:{},high:0,cycle:0,zone:0,aim:1,music:true,fx:true,zoom:1,tag:'Пилот '+Math.floor(1000+Math.random()*8999),raid:null}}
+function fresh(){return {cash:15000,tokens:2,stock:{0:1,38:1,97:1,110:1,120:4,123:2,142:7,157:9,172:5},gear:{gun:2,alt:0,round:46,bomb:132,armor:97,bag:112,safe:111},xp:0,level:1,points:1,known:[0,4],hot:[0,4],wear:{},plans:[],logs:[],jobs:[],work:1,storage:1,fav:[],lock:[],stats:[0,0,0,0,0],daily:{},high:0,cycle:0,zone:0,aim:1,music:true,fx:true,zoom:1,tag:'Пилот '+Math.floor(1000+Math.random()*8999),raid:null}}
 let p=fresh(),r=null,view='main',menu='',s={},net={lots:[],top:[]},rev=0,online=false
 // Recurring contract slots are independent of calendar days; epoch timestamps survive reload/offline time.
 function contractDef(k,j){
@@ -79,7 +108,7 @@ function claimContract(k,j,now=Date.now()){
  return true
 }
 function inc(a,i,n=1){a[i]=(a[i]||0)+n;if(a[i]<=0)delete a[i]}
-function receive(i,n=1){inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
+function receive(i,n=1){i=canonicalItem(i);inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
 const hot=i=>p.hot.includes(i),perk=i=>r.mods.includes(i),combo=i=>perk(combos[i][0])&&perk(combos[i][1]),rank=i=>D[i]?.q??-1,charge=i=>[1,2,3,2][i%4],power=()=>4+Math.floor(p.level/5)+Math.min(3,p.cycle),used=()=>p.hot.reduce((v,i)=>v+charge(i),0)
 // Each pilot starts with two learned talents and one spending point. Every level adds a point.
 function recoverTalentPoints(){
@@ -115,5 +144,5 @@ function gun(id,g={}){
  let [dmg,rate,clip,cal]=[[27,.35,12,0],[14,.13,26,0],[23,.2,24,1],[16,.73,6,2],[60,.86,6,1],[30,.27,20,3],[43,.49,9,4],[d?54:24,.4,0,-1]][i]
  return {i,cal,name:d?.name||'Кулаки',dmg:Math.round(dmg*(1+.2*(d?.q||0)+(g.m5!=null?.16:0))),rate,clip:Math.round(clip*(g.m1!=null?1.4:1))}
 }
-const price=(i,d=day())=>Math.ceil(D[i].price*(1+.14*Math.sin(i+d*.8))),sell=i=>Math.round(price(i)*(D[i].slot?.length?.valueOf()?.toString()?0.48:.75))
+const price=(i,d=day())=>Math.ceil(D[canonicalItem(i)].price*(1+.14*Math.sin(canonicalItem(i)+d*.8))),sell=i=>Math.round(price(i)*(D[i].slot?.length?.valueOf()?.toString()?0.48:.75))
 

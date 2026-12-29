@@ -49,15 +49,25 @@ async function readLimited(req, limit) {
 }
 const int = (value,min,max) => Number.isSafeInteger(value)&&value>=min&&value<=max;
 const object = value => value!==null&&typeof value==='object'&&!Array.isArray(value);
+const canonicalItem = i => Number.isInteger(i)&&i>=95&&i<=109?97+3*Math.floor((i-95)/3):i;
+const migrateStock = p => {for(const key of Object.keys(p.stock)){const i=Number(key),j=canonicalItem(i);if(j!==i){p.stock[j]=(p.stock[j]||0)+p.stock[i];delete p.stock[i]}}};
+const storageCap = p => 40+20*(Math.min(5,Math.max(1,Number.isInteger(p.storage)?p.storage:1))-1);
 const forbidden = new Set([20,21,29,37,44,107,108,109,118,119]);
 async function orbit(req, db, uid) {
   if(req.method==='GET'){
-    const [data,lots,top]=await db.batch([
-      stmt(db,'SELECT rev,body FROM users WHERE uid=?',uid),
+    const scope=new URL(req.url).searchParams.get('scope');
+    const saved=stmt(db,'SELECT rev,body FROM users WHERE uid=?',uid);
+    if(scope==='save')return json({data:await saved.first()??null});
+    const publicQueries=[
       stmt(db,"SELECT id,item,price,state,seller=? AS mine FROM lots WHERE state='open' OR seller=? ORDER BY mine DESC LIMIT 100",uid,uid),
       stmt(db,'SELECT tag,score,zone FROM users ORDER BY score DESC LIMIT 30')
-    ]);
-    return json({data:data.results[0]??null,lots:lots.results,top:top.results});
+    ];
+    const results=await db.batch(scope==='market'?publicQueries:[saved,...publicQueries]);
+    const [lots,top]=results.slice(-2);
+    return json({
+      ...(scope==='market'?{}:{data:results[0].results[0]??null}),
+      lots:lots.results.map(l=>({...l,item:canonicalItem(l.item)})),top:top.results
+    });
   }
   if(req.method!=='POST')return json({},405);
   if(!guard(req))return json({},403);
@@ -68,8 +78,9 @@ async function orbit(req, db, uid) {
   const {body:p,rev,trade:t}=args;
   if(!object(p)||!int(rev,0,1e9)||!int(p.cash,0,1e12)||typeof p.tag!=='string'||!/^Пилот [0-9]{4}$/.test(p.tag)
     ||!int(p.zone,0,9)||!int(p.cycle,0,1e9)||!Array.isArray(p.stats)||!int(p.stats[1],0,1e9)||!int(p.stats[2],0,1e9)
-    ||!object(p.stock)||!Object.entries(p.stock).every(([key,count])=>/^(0|[1-9][0-9]{0,2})$/.test(key)&&int(Number(key),0,249)&&int(count,1,1e9))
+    ||!object(p.stock)||!Object.entries(p.stock).every(([key,count])=>/^(0|[1-9][0-9]{0,2})$/.test(key)&&int(Number(key),0,249)&&int(count,1,3e9))
     ||!Array.isArray(p.plans)||!p.plans.every(n=>int(n,0,249))||JSON.stringify(p).length>250000)return json({},400);
+  migrateStock(p);
   const batch=[], q=(sql,...params)=>stmt(db,sql,...params);
   if(t!==null&&t!==undefined){
     if(!object(t)||p.raid)return json({},400);
@@ -79,19 +90,22 @@ async function orbit(req, db, uid) {
       if(!lot)return json({},409);
       if(lot.seller===uid){
         if(lot.state==='sold')p.cash+=lot.price;
-        else p.stock[lot.item]=(p.stock[lot.item]||0)+1;
+        else {const i=canonicalItem(lot.item);p.stock[i]=(p.stock[i]||0)+1;}
         batch.push(q('DELETE FROM lots WHERE id=? AND state=?',t.id,lot.state));
       }else{
         if(lot.state!=='open'||p.cash<lot.price)return json({},409);
-        p.cash-=lot.price;p.stock[lot.item]=(p.stock[lot.item]||0)+1;
+        const i=canonicalItem(lot.item);
+        if(!p.stock[i]&&Object.keys(p.stock).length>=storageCap(p))return json({},409);
+        p.cash-=lot.price;p.stock[i]=(p.stock[i]||0)+1;
         if(lot.item>=218&&lot.item<230&&!p.plans.includes(lot.item))p.plans.push(lot.item);
         batch.push(q("UPDATE lots SET state='sold' WHERE id=? AND state='open'",t.id));
       }
       batch.push(q('INSERT INTO lots(id) SELECT NULL WHERE changes()<>1'));
     }else{
-      if(!int(t.item,0,235)||forbidden.has(t.item)||!(p.stock[t.item]>0)||!int(t.price,1,1000000))return json({},400);
-      if(--p.stock[t.item]===0)delete p.stock[t.item];
-      batch.push(q("INSERT INTO lots(id,seller,item,price,state) VALUES(?,?,?,?,'open')",crypto.randomUUID(),uid,t.item,t.price));
+      const i=canonicalItem(t.item);
+      if(!int(i,0,235)||forbidden.has(i)||!(p.stock[i]>0)||!int(t.price,1,1000000))return json({},400);
+      if(--p.stock[i]===0)delete p.stock[i];
+      batch.push(q("INSERT INTO lots(id,seller,item,price,state) VALUES(?,?,?,?,'open')",crypto.randomUUID(),uid,i,t.price));
     }
   }
   const score=Math.min(1e8,Math.floor(p.stats[1]*100+p.stats[2]*5+p.cycle*10000));

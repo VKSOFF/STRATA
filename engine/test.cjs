@@ -186,5 +186,36 @@ assert.equal(claimContract(2,0),false);assert.equal(claimContract(0,-1),false);
 p=fresh();launch(0);r.kills=3;r.loot=2;end(false,'test');assert.equal(p.contracts[0][0].progress,3);assert.equal(p.contracts[0][1].progress,0);assert.equal(p.contracts[0][2].progress,0);
 launch(0);r.kills=2;r.loot=8;end(true,'test');assert.equal(p.contracts[0][0].progress,5);assert.equal(p.contracts[0][1].progress,1);assert.equal(p.contracts[0][2].progress,8);
 Date.now=realNow;console.log('PASS recurring contract UI, actual raid settlement, legacy payment, persisted countdown, midnight, expiry and double claim prevention');
+// Unified suit IDs preserve all other identities, rarity and equivalent protection.
+assert.equal(D.length,250);assert.equal(activeItems.length,240);
+assert.deepEqual(activeItems.filter(d=>d.k==='armor').map(d=>d.id),[97,100,103,106,109]);
+for(let i=95;i<=109;i++){
+ const j=canonicalItem(i);assert.equal(rank(i),rank(j));assert.equal(D[i].name,D[j].name);assert.equal(D[i].art,D[j].art);assert.equal(shield({armor:i}),shield({armor:j}));assert.equal(price(i,0),price(j,0));
+ assert.ok(!lootPools.flat().includes(i)||i===j);
+}
+assert.deepEqual(containerLoot(4,95,()=>0,false),{97:1});
+p=fresh();assert.equal(p.stock[97],1);assert.equal(p.gear.armor,97);p.stock={95:2,96:3,97:4,98:1,109:1,157:9};p.gear.armor=96;p.wear={95:7,96:2,97:5,2:14};p.fav=[95,96,157];p.lock=[98,99];p.jobs=[{i:99,at:1},{i:104,at:2},{i:2,at:3}];p.level=5;p.xp=52;p.zone=3;
+const cashBefore=p.cash;const pointsBefore=p.points;
+launch(2);r.bag={95:2,96:3,97:1,157:4};r.secure=[95,157];r.boxes=[{x:500,y:500,k:4,i:98,items:{98:2,99:3,100:1},native:{98:1,99:2},taken:false},{x:600,y:600,k:4,i:101,taken:false},{x:700,y:700,k:15,i:239}];r.armor=17;
+migrateSuitState(p);assert.deepEqual(p.stock,{97:9,100:1,109:1,157:9});assert.equal(r.g.armor,97);assert.equal(r.armor,17);assert.deepEqual(r.bag,{97:6,157:4});assert.deepEqual(r.secure,[97,157]);assert.equal(r.secureLimit[97],2);
+assert.deepEqual(r.boxes[0].items,{100:6});assert.deepEqual(r.boxes[0].native,{100:3});assert.equal(r.boxes[0].i,100);assert.equal(r.boxes[1].i,103);assert.equal(r.boxes[2].i,239);assert.deepEqual(p.wear,{97:7,2:14});assert.deepEqual(p.fav,[97,157]);assert.deepEqual(p.lock,[100]);assert.deepEqual(p.jobs.map(j=>j.i),[100,106,2]);assert.equal(p.cash,cashBefore);assert.equal(p.points,pointsBefore);assert.equal(p.level,5);assert.equal(p.xp,52);assert.equal(p.zone,3);
+const snapshot=JSON.stringify(p);migrateSuitState(p);assert.equal(JSON.stringify(p),snapshot);
+end(false,'test');assert.equal(p.stock[97],11);assert.equal(p.stock[157],13);
+receive(95,2);assert.equal(p.stock[97],13);assert.equal(p.stock[95],undefined);
+console.log('PASS unified suits: stable IDs, 5 active armor tiers, lossless old stock/gear/boxes/jobs/favorites/wear, active raid armor unchanged, safe only previously-protected quantities, idempotent save and no new legacy drops');
+// Storage/workbench inspector uses a separate pane and preserves the list scroll on selection.
+p=fresh();r=null;view='ship';menu='';const originalSelector=document.querySelector,contentMock={scrollTop:0},inspectorMock={scrollTop:0};
+const uiMock={set innerHTML(html){this.html=html;contentMock.scrollTop=0;inspectorMock.scrollTop=0}};
+document.querySelector=q=>q==='#ui'?uiMock:q==='.content'?contentMock:q==='.inspector'?inspectorMock:mock;
+click('open:Склад');assert.ok(uiMock.html.includes('with-inspector'));assert.ok(uiMock.html.includes('Сведения о предмете'));assert.ok(inventory().includes(storageUsed()+'/'+storageCap()));
+contentMock.scrollTop=376;const beforeGun=p.gear.gun;click('item:0');assert.equal(contentMock.scrollTop,376);assert.equal(p.gear.gun,beforeGun);assert.ok(inspector().includes('Сравнение · Основное'));assert.ok(inspector().includes(gun(beforeGun,p.gear).dmg+' → '+gun(0,p.gear).dmg));assert.ok(inspector().includes('Интервал атаки'));assert.ok(!inventory().includes('Сравнение · Основное'));
+click('dismiss-inspector');assert.equal(contentMock.scrollTop,376);assert.equal(s.id,undefined);
+click('open:Верстак');contentMock.scrollTop=213;click('recipe:3');assert.equal(contentMock.scrollTop,213);assert.equal(s.id,2);assert.equal(p.jobs.length,0);assert.ok(inspector().includes('Сравнение'));assert.ok(inspector().includes('Создать'));assert.equal(p.gear.gun,beforeGun);
+assert.ok(comparison(110).includes('Грузоподъёмность'));assert.ok(comparison(65).includes('Радиус захвата'));assert.equal(comparison(157),'');
+// Full storage blocks voluntary new types but keeps extraction/delivery and does not lose old items.
+p=fresh();p.stock=Object.fromEntries(range(40).map(i=>[i,1]));p.cash=1e6;p.tokens=2;click('open:Биржа');click('item:142');const initialCash=p.cash;click('buy');assert.equal(p.cash,initialCash);assert.equal(p.stock[142],undefined);
+receive(142,1);assert.equal(storageUsed(),41);assert.equal(p.stock[142],1);assert.ok(!storageAllows([[157,1]]));assert.ok(storageAllows([[0,1]]));assert.ok(storageAllows([[0,-1],[157,1]]));click('open:Склад');assert.ok(inventory().includes('41/40'));assert.ok(inventory().includes('переполнен'));click('storage-up');assert.equal(storageCap(),60);assert.equal(storageUsed(),41);
+click('open:Биржа');click('item:157');click('buy');assert.equal(p.stock[157],1);assert.ok(p.cash<initialCash);
+document.querySelector=originalSelector;console.log('PASS stable list scroll, selected inspector, actual equipment comparison, recipe preview, and safe storage overflow');
 clearTimeout(timer)
 })();`)

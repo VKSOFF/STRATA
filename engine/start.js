@@ -46,8 +46,61 @@ function beep(f,t=.1){
  let o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.4,audio.currentTime+t);g.gain.value=.14;g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+t);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+t)
 }
 const statusText=()=>failed?'Синхронизация прервана. Обнови страницу':online?'Облако · STRATA':localOK?'Сохранение на устройстве':'Сохранение отключено браузером'
-async function readNet(){let res=await fetch('/api/orbit',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(res.status===401&&!local){location.replace('/');throw Error()}if(!res.ok)throw Error();return res.json()}
-async function sync(){if(online)try{net=await readNet();if(menu==='Биржа'&&!busy){let pos=$('.content').scrollTop;drawUI();$('.content').scrollTop=pos}}catch{tell('Связь с биржей потеряна')}}
+class ConnectionError extends Error {
+ constructor(code,retry=false){super(code);this.code=code;this.retry=retry}
+}
+async function readNet(scope,timeout=8000){
+ const controller=new AbortController(),timeoutId=setTimeout(()=>controller.abort(),timeout)
+ try{
+  const res=await fetch('/api/orbit?scope='+scope,{cache:'no-store',signal:controller.signal})
+  if(res.status===401)throw new ConnectionError('session')
+  if(!res.ok)throw new ConnectionError('http-'+res.status,res.status===408||res.status===429||res.status>=500)
+  try{return await res.json()}catch(e){
+   if(e instanceof SyntaxError)throw new ConnectionError('response')
+   throw e
+  }
+ }catch(e){
+  if(e instanceof ConnectionError)throw e
+  throw new ConnectionError(controller.signal.aborted?'timeout':'network',true)
+ }finally{clearTimeout(timeoutId)}
+}
+function decodeSave(value){
+ if(value?.data===null)return null
+ const data=value?.data
+ if(!data||!Number.isSafeInteger(data.rev)||data.rev<1||typeof data.body!=='string')throw new ConnectionError('response')
+ let body
+ try{body=JSON.parse(data.body)}catch{throw new ConnectionError('save')}
+ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
+ if(!object(body)||!object(body.stock)||!object(body.gear)||!Array.isArray(body.stats)||!Number.isFinite(body.cash))throw new ConnectionError('save')
+ return {rev:data.rev,body}
+}
+async function connectSave(onRetry,delays=[300,1200],timeout=8000){
+ for(let attempt=0;;attempt++){
+  try{return decodeSave(await readNet('save',timeout))}
+  catch(e){
+   if(!e.retry||attempt>=delays.length)throw e
+   onRetry?.()
+   await new Promise(resolve=>setTimeout(resolve,delays[attempt]))
+  }
+ }
+}
+let marketRead
+async function sync(quiet=false){
+ if(!online)return
+ if(marketRead)return marketRead
+ marketRead=(async()=>{
+  try{
+   const data=await readNet('market')
+   if(!Array.isArray(data?.lots)||!Array.isArray(data?.top))throw new ConnectionError('response')
+   net={...net,lots:data.lots,top:data.top}
+   if((menu==='Биржа'||menu==='Профиль')&&!busy){
+    const pos=$('.content')?.scrollTop||0,detail=$('.inspector')?.scrollTop||0
+    drawUI();if($('.content'))$('.content').scrollTop=pos;if($('.inspector'))$('.inspector').scrollTop=detail
+   }
+  }catch{if(!quiet)tell('Связь с биржей потеряна')}
+ })()
+ try{await marketRead}finally{marketRead=null}
+}
 function save(trade){
  if(!online){
  try{localStorage.setItem('strata-v09',JSON.stringify(p))}catch{localOK=false}
@@ -60,12 +113,12 @@ function save(trade){
  let res=await fetch('/api/orbit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"rev":'+rev+',"body":'+body+',"trade":'+JSON.stringify(trade||null)+'}',keepalive:new TextEncoder().encode(body).length<60000})
  if(res.status===409&&trade){tell('Лот недоступен или недостаточно средств');return}
  if(!res.ok)throw Error()
- let v=await res.json();rev=v.rev;if(v.body)p=v.body
+ let v=await res.json();rev=v.rev;if(v.body){p=v.body;migrateSuitState(p)}
  }catch{failed=true;tell(statusText())}
  })
  return queue
 }
-async function trade(t){busy=true;await save(t);await sync();busy=false;drawUI()}
+async function trade(t){busy=true;await save(t);await marketRead;await sync();busy=false;const pos=$('.content')?.scrollTop||0,detail=$('.inspector')?.scrollTop||0;drawUI();if($('.content'))$('.content').scrollTop=pos;if($('.inspector'))$('.inspector').scrollTop=detail}
 function watchForUpdate(){
  const current=window.STRATA_BUILD?.build
  if(!online||!current)return
@@ -142,21 +195,45 @@ function inputs(){
  window.addEventListener('blur',()=>{keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
+function showConnectError(error){
+ const ui=$('#ui')
+ const session=error.code==='session'
+ const msg=session?'Сеанс входа истёк. Войди снова, чтобы продолжить.':
+  error.code==='save'?'Не удалось прочитать сохранение. Игра не будет его заменять.':
+  'Не удалось загрузить сохранение. Попробуй подключиться снова.'
+ ui.innerHTML='<div class="shade connection-shade"><section class="panel connection-panel" aria-label="Подключение"><div class="content"><h2>Связь с кораблём</h2><p role="status">'+msg+'</p><button class="primary">'+(session?'К экрану входа':'Повторить подключение')+'</button></div></section></div>'
+ const button=ui.querySelector('button')
+ button.focus()
+ return new Promise(resolve=>button.addEventListener('click',()=>{
+  if(session){location.replace('/');return}
+  ui.innerHTML=''
+  $('#toast').textContent='Подключаемся к серверу сохранений…'
+  resolve()
+ },{once:true}))
+}
 async function start(){
  $('#root').innerHTML='<div id="wall"></div><canvas></canvas><div id="ui"></div><div id="toast">STRATA　 /　 Связь с кораблём…</div>'
  cv=$('canvas');c=cv.getContext('2d',{willReadFrequently:true})
  music=new Audio(url('strata.mp3'));music.loop=true;music.volume=.24
- let connection=local?null:readNet().catch(()=>null)
+ const begin=()=>connectSave(()=>$('#toast').textContent='Переподключаемся к серверу сохранений…')
+ const connection=local?null:begin().then(data=>({data}),error=>({error}))
  await Promise.all(['actors','atlas','cabin','dawn','floor','steel'].map(async n=>{let img=new Image();img.src=url(n+'.webp');await img.decode();media[n]=img}))
  actor=sheet(media.actors);atlas=sheet(media.atlas)
- let data=await connection
- if(data){online=true;net=data;if(net.data){rev=net.data.rev;p=JSON.parse(net.data.body)}}
- else if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
- else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
- recoverTalentPoints();ensureContracts();
+ if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
+ if(!local){
+  let {data,error}=await connection
+  while(error){
+   $('#toast').textContent=''
+   await showConnectError(error)
+   ;({data,error}=await begin().then(data=>({data}),error=>({error})))
+  }
+  if(data){rev=data.rev;p=data.body}
+  online=true
+ }
+ migrateSuitState(p);recoverTalentPoints();ensureContracts();
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
- inputs();drawUI();save();watchForUpdate()
+ inputs();drawUI();if(local||rev===0)save();watchForUpdate();if(online)void sync(true)
  let last=performance.now(),ts=0,contractTick=0
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t

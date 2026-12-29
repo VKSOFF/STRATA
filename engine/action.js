@@ -16,9 +16,9 @@ function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
  r.foes.push({id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1})
 }
-const lootPools=range(4).map(q=>D.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
+const lootPools=range(4).map(q=>activeItems.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
 function containerLoot(k,first,rng=Math.random,extra=true){
- const items={};if(first!=null&&rank(first)<4)inc(items,first)
+ const items={};first=canonicalItem(first);if(first!=null&&rank(first)<4)inc(items,first)
  const n=extra?1+Math.floor(rng()*6):1
  const chances=k===5?[.46,.34,.16,.04]:k===6?[.72,.23,.045,.005]:[.67,.25,.07,.01]
  for(let j=amt(items);j<n;j++){
@@ -56,7 +56,7 @@ function transferBox(i,n,intoBag=true,quick=false){
   inc(to,i,n)
  }
  inc(from,i,-n)
- if(!intoBag&&!r.bag[i])r.secure=r.secure?.filter(v=>v!==i)
+ if(!intoBag){if(r.secureLimit?.[i]!=null)r.secureLimit[i]=Math.min(r.secureLimit[i],r.bag[i]||0);if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}}
  if(intoBag){
   const fresh=Math.min(n,a.native[i]||0);inc(a.native,i,-fresh)
   if(!quick&&safe()&&(!r.secure||r.secure.length<safe())&&!r.secure?.includes(i)&&rank(i)<4)(r.secure??=[]).push(i)
@@ -96,7 +96,7 @@ function launch(mode){
 const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&!exitPoint())&&dist(a,r)<83).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
  let a=r,kept=win?ids(a.bag):a.secure||[]
- for(let i of kept)if(a.bag[i])receive(i,a.bag[i])
+ for(let i of kept)if(a.bag[i])receive(i,win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity))
  if(win){
  if(a.mode===2)p.gear=a.g
  else if(a.found)receive(a.g.gun??a.g.alt)
