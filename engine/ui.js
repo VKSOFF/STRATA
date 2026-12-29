@@ -1,0 +1,100 @@
+
+const touch=matchMedia('(pointer:coarse)').matches,B=(a,l,cl='',off=false)=>`<button data-a="${a}" class="${cl}" ${off?'disabled':''}>${l}</button>`,P=(a,l,off=false)=>B(a,l,'primary',off),row=(...a)=>'<div class="row">'+a.join('')+'</div>',grid=a=>'<div class="grid">'+a.join('')+'</div>',openBtn=(m,l=m)=>B('open:'+m,l),wallet=()=>`<b>${money(p.cash)} STR</b>　<em>⬡ ${p.tokens}</em>`
+const slots={gun:'Основное',alt:'Запасное',round:'Боезапас',bomb:'Гранаты',armor:'Броня',bag:'Рюкзак',safe:'Сейф',...Object.fromEntries(mods.map((v,i)=>['m'+i,v]))}
+const item=(i,sub='')=>`<img src="${D[i].art}"><span style="color:${colors[rank(i)]}">${D[i].name}<small>${sub}</small></span>`
+const stations=[['Контракты',15,22],['Верстак',23,51],['Биржа',50,24],['Склад',81,40],['Таланты',85,68],['Архив',54,85]]
+function drawUI(){
+ keys={};stick={};mouse={};fire=false
+ document.body.className=view==='raid'&&!menu?'cross':''
+ $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
+ $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
+ let top=`<div class="corner">${B('sound',p.music?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 0.9</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
+ if(menu)html+=`<div class="shade"><section class="panel"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="content">${panel()}</div></section></div>`
+ $('#ui').innerHTML=html
+}
+function panel(){
+ let i=s.id,d=D[i],g=p.gear
+ switch(menu){
+ case 'Справка':return `<h2>Северный предел</h2>После аварии колония замолчала. Собери десять записей и найди способ разбудить поселенцев.
+ <p>1. На корабле открой «В рейд». Для разведки возьми бесплатный комплект. Иди вправо, нажми E у синего контейнера, затем у аптечки. Выбери одно из трёх усилений.</p>
+ <p>2. Для быстрой добычи вернись к зелёному кругу слева. Нажми E и удерживай позицию до взлёта. Чтобы открыть следующий сектор, сначала забери жёлтый сигнал справа внизу. Фиолетовый шлюз требует ключ.</p>
+ <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
+ <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
+ case 'Настройки':return grid([B('sound','Музыка · '+(p.music?'вкл':'выкл')),B('fx','Эффекты · '+(p.fx?'вкл':'выкл')),B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'
+ case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
+ case 'Пауза':return row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
+ case 'Итоги':return result+P('close','На корабль')
+ case 'Высадка':return `<h3>Сектор ${p.zone+1}　 /　 ${maps[p.zone]}　 ·　 ${bossNames[p.zone%4]}</h3>`+grid(maps.map((m,j)=>B('zone:'+j,(j>p.high?'▣ ':'')+(j+1)+' · '+m,j===p.zone?'sel':'',j>p.high)))+`<p>Доставь сигнал для доступа к следующему сектору. До бури 16 минут. Больше времени на поверхности — больше патрулей.</p>`+row(openBtn('Склад','Комплект'),openBtn('Таланты'),'<b>'+(D[g.gun]?.name||'Кулаки')+'</b> · '+cap(g)+' сл. / '+kg(g)+' кг · Сейф '+(rank(g.safe)+1))+grid([B('go:0','Налегке<small>Кулаки · 4 слота · 5 кг</small>'),B('go:1','Бесплатный<small>Пистолет · аптечка · без сейфа</small>'),P('go:2','Своя экипировка ›')])
+ case 'Резонанс':return '<h2>Выбери усиление до конца рейда</h2>'+grid(r.options.map(j=>{let link=combos.find(([x,y])=>j===x&&perk(y)||j===y&&perk(x));return B('mod:'+j,'<span><b>'+effects[j][0]+'</b><p>'+effects[j][1]+'</p>'+(link?'<em>◆ '+link[2]+' · '+link[3]+'</em>':'')+'</span>')}))+B('reroll','Другие варианты · '+r.retry,'',!r.retry)
+ case 'Груз':return row(...parts.map((n,j)=>n+' '+r.hp[j]+'/'+maxhp[j]),'<em>Броня '+r.armor+'</em>')+`<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг · Сейф ${r.secure?.length||0}/${safe()}</h3>`+grid(ids(r.bag).map(j=>B('loot:'+j,item(j,'×'+r.bag[j]+' · '+sell(j)+' STR '+(r.secure?.includes(j)?'◆':'')),i===j?'sel':'')))+(d?row(B('secure','Сейф ◆','',!safe()||d.q===4),B('drop','Выбросить стопку')):'')+'<h3>Резонанс</h3>'+r.mods.map(j=>effects[j].join(' · ')).join('<br>')+'<p>'+combos.filter((a,j)=>combo(j)).map(a=>a.slice(2).join(' — ')).join('<br>')+'</p>'+P('close','Продолжить')
+ case 'Таланты':return `<b>Энергия ${used()} / ${power()}　 ·　 Свободные очки ${p.points}</b><p>Открой талант за очко. Нажми повторно, чтобы включить или снять. Новое очко за каждый уровень, энергия за каждый пятый.</p>`+['Движение','Оружие','Живучесть','Скрытность','Инженерия','Разведка'].map((n,k)=>'<em>'+n+'</em>'+grid(range(4).map(j=>{let a=k*4+j;return B('skill:'+a,(hot(a)?'◆ ':p.known.includes(a)?'◇ ':'＋ ')+skills[a]+' · '+charge(a),hot(a)?'sel':'')}))).join('')
+ case 'Архив':return '<h2>Хроника тишины　'+p.logs.filter(j=>j<246).length+' / 10</h2>'+maps.map((m,j)=>'<p><b>'+m+'</b>　'+(p.logs.includes(236+j)?stories[j]:'Нет записи')+'</p>').join('')+openBtn('Каталог','Справочник · 250 предметов')
+ case 'Контракты':return [day(),-Math.floor((day()+3)/7)].map((a,k)=>'<h2>'+['Сутки','Неделя'][k]+'</h2>'+grid([5,2,8].map((n,j)=>{let v=p.daily[a]?.[j]||0,m=n*(k?5:1);return B('claim:'+k+':'+j,['Устранить','Вернуться','Вывезти'][j]+' '+Math.min(m,v)+'/'+m+' · '+(v<0?'Получено':k?'5 ⬡ и 8 000':'1 ⬡ и 1 500'),'',v<m)}))).join('')
+ case 'Верстак':return `<h3>Мастерская ${p.work} / 5</h3>Схемы изучаются при доставке. Один заказ занимает 20 секунд. Очередь равна уровню мастерской.<p>${p.jobs.map(a=>D[a.i].name+' · '+Math.max(0,Math.ceil((a.at-Date.now())/1000))+' с').join(' / ')}</p>`+row(B('upgrade','Улучшить · 2 ⬡','',p.work>=5||p.tokens<2),B('refresh','Обновить'),openBtn('Биржа'))+grid(recipes.map((j,n)=>B('make:'+n,item(j,'Провод ×1 · Лом ×2'+(n>2?' · Схема '+(n-2):'')),'',!ready(n))))
+ case 'Склад':case 'Биржа':case 'Каталог':return inventory()
+ }
+ return ''
+}
+
+
+const recipes=[120,123,132,2,7,10,19,23,36,99,104,108,116,117,129],ready=n=>p.jobs.length<p.work&&p.stock[157]>=2&&p.stock[142]>0&&(n<3||p.plans.includes(215+n))
+function finish(){
+ let a=p.jobs.filter(j=>j.at<=Date.now());p.jobs=p.jobs.filter(j=>j.at>Date.now())
+ for(let j of a){receive(j.i);tell('Собрано · '+D[j.i].name)}
+}
+function inventory(){
+ let m=menu==='Биржа',cat=menu==='Каталог',i=s.id,d=D[i],own=p.stock[i],a=gun(i,p.gear),g=p.gear
+ let html=row(...['Склад','Биржа','Каталог','Верстак'].map(n=>openBtn(n)),openBtn('Высадка','В рейд'))
+ if(!m&&!cat)html+='<h3>На пилоте · нажми, чтобы снять</h3>'+grid(Object.keys(slots).map(k=>B('off:'+k,g[k]==null?'<small>'+slots[k]+'</small>':item(g[k],slots[k]),'',g[k]==null)))+'<em>Рюкзак '+cap(g)+' сл. / '+kg(g)+' кг　 Сейф '+(rank(g.safe)+1)+'　 Броня '+shield(g)+'</em><p>До трёх аптечек и один реаниматор со склада берутся автоматически. Модули действуют на оба оружия.</p>'
+ if(m)html+='<h3>Обмен между пилотами</h3>'+(online?grid(net.lots.map(l=>B('lot:'+l.id,item(l.item,(l.mine?l.state==='sold'?'Забрать STR':'Снять лот':'Купить')+' · '+l.price))))+'<small>Цена лота — 80% от магазинной. Легендарные предметы привязаны к владельцу.</small>':'Доступен только на сервере.')+'<h3>Снабженец　 /　 цены дня</h3>'
+ if(d)html+=`<div class="tile">${item(i,levels[d.q]+' · '+d.kg+' кг')}<div>${i<45?'Урон '+a.dmg+' · магазин '+a.clip+' · '+(a.cal<0?'ближний бой':D[a.cal+45].name.split(' · ')[0])+' · износ '+Math.floor(p.wear[i]||0)+'%':slots[d.slot]||''}${row(...[m&&d.trade?P('buy','Купить · '+price(i),p.cash<price(i)):'',own&&d.slot&&!cat?P('equip:'+d.slot,'Надеть'):'',own&&i<45?B('equip:alt','В запас'):'',own&&i<45&&p.wear[i]?B('repair','Ремонт · 300','',p.cash<300):'',own&&d.trade?B('sell','Продать · '+sell(i)):'',own&&d.trade&&m&&online?B('list','Выставить'):'',i===123?B('barter','Обменять 3 лома','',!(p.stock[157]>=3)):''])}</div></div>`
+ let bounds=[0,45,65,95,120,142,218,250],group=s.group||0
+ html+='<h3>'+(m?'Товары':cat?'Все предметы':'Хранилище · '+ids(p.stock).length+' видов')+'</h3>'+row(...['Все','Оружие','Патроны','Модули','Защита','Медицина и гранаты','Сырьё','Схемы и ключи'].map((l,j)=>B('group:'+j,l,j===group?'sel':'')))
+ let list=(m||cat?range(250):ids(p.stock)).filter(j=>(!m||D[j].trade)&&(!group||j>=bounds[group-1]&&j<bounds[group]))
+ return html+grid(list.map(j=>B('item:'+j,item(j,(m?money(price(j))+' STR · ':'')+'×'+(p.stock[j]||0)),i===j?'sel':'')))
+}
+function click(cmd){
+ let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0
+ if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
+ if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
+ if(busy)return tell('Синхронизация…')
+ finish()
+ switch(a){
+ case 'play':view=r?'raid':'ship';menu=r?.options?'Резонанс':'';break
+ case 'main':view='main';menu='';break
+ case 'open':menu=b;s={};pos=0;if(menu==='Биржа')sync();break
+ case 'pause':menu='Пауза';s={};break
+ case 'close':menu='';s={};break
+ case 'fail':if(s.fail)return end(false,'Пилот оставил груз');s.fail=true;break
+ case 'reset':if(s.reset&&p.logs.includes(245)){let cycle=p.cycle+1,tag=p.tag;p={...fresh(),cycle,tag};s={}}else s.reset=true;break
+ case 'pad':case 'fx':p[a]=!p[a];break
+ case 'auto':p.auto=p.auto===false;break
+ case 'sound':p.music=!p.music;if(!p.music)music.pause();break
+ case 'zone':p.zone=j;break
+ case 'go':return launch(j)
+ case 'skill':if(!p.known.includes(j)){if(!p.points)return tell('Нужно очко таланта');p.points--;p.known.push(j);if(used()+charge(j)<=power())p.hot.push(j)}
+ else if(hot(j))p.hot=p.hot.filter(a=>a!==j);else if(used()+charge(j)<=power())p.hot.push(j);else tell('Сначала отключи другой талант');break
+ case 'mod':r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};break
+ case 'reroll':if(r.retry){r.retry--;offer()}return
+ case 'loot':s.id=j;break
+ case 'secure':r.secure??=[];if(r.secure.includes(i))r.secure=r.secure.filter(x=>x!==i);else if(r.secure.length<safe())r.secure.push(i);else tell('Сейф полон');break
+ case 'drop':delete r.bag[i];r.secure=r.secure?.filter(x=>x!==i);s={};break
+ case 'claim':{let id=j?-Math.floor((day()+3)/7):day();if(p.daily[id][v]>0){p.daily[id][v]=-1000000;p.cash+=j?8000:1500;p.tokens+=j?5:1}break}
+ case 'make':if(ready(j)){inc(p.stock,142,-1);inc(p.stock,157,-2);p.jobs.push({i:recipes[j],at:Math.max(Date.now(),p.jobs.at(-1)?.at||0)+20000})}break
+ case 'upgrade':if(p.tokens>=2){p.tokens-=2;p.work++}break
+ case 'off':if(p.gear[b]!=null){receive(p.gear[b]);delete p.gear[b]}break
+ case 'item':s.id=j;pos=0;break
+ case 'group':s.group=j;delete s.id;break
+ case 'equip':if(p.stock[i]){if(p.gear[b]!=null)receive(p.gear[b]);inc(p.stock,i,-1);p.gear[b]=i}break
+ case 'repair':if(p.cash>=300){p.cash-=300;p.wear[i]=0}break
+ case 'buy':if(p.cash>=price(i)&&d.trade){p.cash-=price(i);receive(i)}break
+ case 'sell':if(p.stock[i]&&d.trade){p.cash+=sell(i);inc(p.stock,i,-1)}break
+ case 'barter':if(p.stock[157]>=3){inc(p.stock,157,-3);receive(123)}break
+ case 'list':if(d.trade&&p.stock[i])return trade({item:i,price:Math.ceil(.8*price(i))});break
+ case 'lot':return trade({id:b})
+ }
+ if(p.music&&music.paused)music.play().catch(()=>{})
+ drawUI();if($('.content'))$('.content').scrollTop=pos;save()
+}
+

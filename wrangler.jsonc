@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "strata-alpha",
+  "account_id": "7381dad8b8a105f5a3cdb55724fcb721",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-05-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "strata-alpha",
+      "database_id": "8b9f4df2-d402-43f2-a4f1-91030568e5f6",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

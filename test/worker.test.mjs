@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import worker from '../src/worker.mjs';
+
+const origin='https://strata.example';
+const sha=code=>createHash('sha256').update(code).digest('hex');
+const state=(tag='Пилот 1234')=>({tag,cash:15000,zone:0,cycle:0,stats:[0,0,0,0,0],stock:{157:5},plans:[],raid:null});
+const make=()=>{
+  const sqlite=new DatabaseSync(':memory:');
+  for(const name of ['0001_game','0002_alpha'])sqlite.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+  const api={
+    prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first(){return s.get(...args)??null},all(){return {results:s.all(...args)}}}}}},
+    async batch(statements){
+      sqlite.exec('BEGIN IMMEDIATE');
+      try{const results=statements.map(x=>x.all());sqlite.exec('COMMIT');return results}
+      catch(e){sqlite.exec('ROLLBACK');throw e}
+    }
+  };
+  const assets={fetch:()=>new Response('GAME ASSET',{headers:{'content-type':'text/html'}})};
+  const fetch=(path,options)=>worker.fetch(new Request(origin+path,options),{ASSETS:assets,DB:api});
+  function invite(uid){
+    const code=crypto.randomUUID().replaceAll('-','');
+    sqlite.prepare('INSERT INTO invites(digest,uid) VALUES (?,?)').run(sha(code),uid);
+    return code;
+  }
+  async function login(code,from=origin){
+    const res=await fetch('/alpha/login',{method:'POST',headers:{Origin:from},body:new URLSearchParams({code})});
+    return {res, cookie:res.headers.get('set-cookie')?.split(';')[0]};
+  }
+  async function get(cookie){
+    const r=await fetch('/api/orbit',{headers:{Cookie:cookie}});assert.equal(r.status,200);return r.json();
+  }
+  async function push(cookie,rev,body,trade=null,from=origin){
+    return fetch('/api/orbit',{method:'POST',headers:{Origin:from,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({rev,body,trade})});
+  }
+  return {sqlite, fetch,invite,login,get,push};
+};
+test('closed game assets, origin check, one-time codes, hashed and expiring sessions',async()=>{
+  const d=make(), code=d.invite('one');
+  const landing=await d.fetch('/');
+  assert.equal(landing.status,200);
+  assert.match(await landing.text(),/Код приглашения/);
+  for(const p of ['/game.js','/actors.webp','/strata.mp3','/api/orbit','/index.html/'])assert.equal((await d.fetch(p)).status,401,p);
+  assert.equal((await d.login(code,'https://different.example')).res.status,403);
+  assert.equal((await d.login('0'.repeat(32))).res.status,401);
+  const a=await d.login(code);
+  assert.equal(a.res.status,303);
+  assert.match(a.res.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
+  assert.equal((await d.login(code)).res.status,401);
+  const asset=await d.fetch('/game.js',{headers:{Cookie:a.cookie}});
+  assert.equal(asset.status,200);assert.equal(asset.headers.get('cache-control'),'private, no-store');
+  assert.equal(d.sqlite.prepare('select count(*) AS n from sessions where digest=?').get(sha(a.cookie.split('=')[1])).n,1);
+  d.sqlite.exec('UPDATE sessions SET expires=0');
+  assert.equal((await d.fetch('/api/orbit',{headers:{Cookie:a.cookie}})).status,401);
+});
+test('isolated saves and profile revision conflicts',async()=>{
+  const d=make();
+  const a=(await d.login(d.invite('a'))).cookie,b=(await d.login(d.invite('b'))).cookie;
+  const x=state(),y=state('Пилот 2345');
+  assert.equal((await d.push(a,0,x,null,'https://different.example')).status,403);
+  assert.equal((await d.push(a,0,{...x,cash:-1})).status,400);
+  assert.equal((await d.push(a,0,x)).status,200);
+  assert.equal((await d.get(b)).data,null);
+  assert.equal((await d.push(b,0,y)).status,200);
+  assert.equal((await d.push(a,0,{...x,cash:0})).status,409);
+  assert.equal(JSON.parse((await d.get(a)).data.body).cash,15000);
+  assert.equal(JSON.parse((await d.get(b)).data.body).tag,y.tag);
+  const renewed=(await d.login(d.invite('a'))).cookie;
+  assert.equal((await d.get(renewed)).data.rev,1);
+});
+test('closed market preserves inventory, rejects forbidden goods, resolves purchase once',async()=>{
+  const d=make();
+  const a=(await d.login(d.invite('a'))).cookie,b=(await d.login(d.invite('b'))).cookie,c=(await d.login(d.invite('c'))).cookie;
+  const x=state(),y=state('Пилот 2345'),z=state('Пилот 3456');
+  assert.equal((await d.push(a,0,{...x,stock:{20:1}},{item:20,price:200})).status,400);
+  const listed=await d.push(a,0,x,{item:157,price:200});assert.equal(listed.status,200);
+  assert.equal((await listed.json()).body.stock[157],4);
+  const id=(await d.get(b)).lots[0].id;
+  const results=await Promise.all([d.push(b,0,y,{id}),d.push(c,0,z,{id})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const buyers=await Promise.all([d.get(b),d.get(c)]);
+  assert.equal(buyers.filter(x=>x.data).length,1);
+  assert.equal(JSON.parse(buyers.find(x=>x.data).data.body).cash,14800);
+  assert.equal((await d.get(a)).lots[0].state,'sold');
+  const seller=JSON.parse((await d.get(a)).data.body);
+  const claim=await d.push(a,1,seller,{id});assert.equal(claim.status,200);
+  assert.equal((await claim.json()).body.cash,15200);
+  assert.equal((await d.push(a,2,seller,{id})).status,409);
+});
