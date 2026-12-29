@@ -36,7 +36,7 @@ function sprite(img,x,y,l,face=1,j=0){
  c.drawImage(img,-l/2,-b-j,l,b);c.restore()
 }
 function playerWidth(i,ship){
- const img=actor[i],standing=ship?46:expandedWorld()?40:53
+ const img=actor[i],standing=ship?64:expandedWorld()?40:53
  const height=i<=3||i===7?standing:standing*img.height/actor[0].height
  return height*img.width/img.height
 }
@@ -56,19 +56,38 @@ function polygon(points,color){
  for(let i=1;i<points.length;i++)c.lineTo(points[i][0],points[i][1])
  c.closePath();c.fill()
 }
-const landColors=[
- ['#223c43','#29444b','#354e53','#4e6665'],['#453b47','#55464e','#655055','#79635e'],
- ['#2b4539','#334c41','#3b5a4a','#526d53'],['#584242','#644e47','#765b4c','#967059'],
- ['#343c55','#404664','#494e70','#5f5e81'],['#294454','#355566','#426879','#59808f']
-]
-function drawRelief(a){
- const palette=landColors[a.kind]
- function ring(k,offset){
-  return range(18).map(i=>{const t=i*Math.PI/9,d=(.91+.1*Math.sin(i*2.7+a.phase)+.06*Math.sin(i*1.1))*k
-   return [Math.round(a.x+Math.cos(t)*a.rx*d),Math.round(a.y+offset+Math.sin(t)*a.ry*d)]})
+// A small cached directional height-map tint, never an opaque replacement of the floor texture.
+const reliefLight=[[150,159,93],[177,132,108],[160,171,93],[177,145,111],[138,151,186],[136,178,180]]
+const reliefTiles=new WeakMap()
+function reliefTint(a){
+ const scale=3,w=Math.ceil(a.rx*2.35/scale),h=Math.ceil(a.ry*2.35/scale),tile=surface(w,h)
+ const ctx=tile.getContext('2d'),img=ctx.createImageData(w,h),pixels=img.data
+ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
+ function height(u,v){
+  const ang=Math.atan2(v,u),d=Math.hypot(u,v)/(1+.09*Math.sin(ang*3+a.phase)+.06*Math.cos(ang*5-a.phase))
+  const base=smooth(1-d)
+  return base*(.78+.22*Math.sin(u*3.1-v*2.2+a.phase)+.13*Math.cos(v*5.2+u))
  }
- polygon(ring(1.05,26),'#171b3290')
- for(let i=0;i<4;i++)polygon(ring(1-i*.173,21-i*14),palette[i])
+ const light=reliefLight[a.kind],shade=[10,19,37]
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const u=(i+.5-w/2)*scale/a.rx,v=(j+.5-h/2)*scale/a.ry,z=height(u,v)
+  if(z<=0)continue
+  const dx=(height(u+.022,v)-height(u-.022,v))/.044,dy=(height(u,v+.022)-height(u,v-.022))/.044
+  const slope=.57*dx+.82*dy,diff=clamp(slope,-1,1)
+  const grain=((Math.imul(i+31,73856093)^Math.imul(j+77,19349663))>>>0)%17/16-.5
+  const color=diff>=0?light:shade
+  // Subtle 3-pixel dithering and stepped highlights read like pixel art, while the actual grass remains visible.
+  const alpha=Math.min(.48,(Math.abs(diff)*.42+z*.035+grain*.07)*smooth(z*9.5))
+  const k=(j*w+i)*4
+  pixels[k]=color[0];pixels[k+1]=color[1];pixels[k+2]=color[2];pixels[k+3]=Math.max(0,Math.round(alpha*255))
+ }
+ ctx.putImageData(img,0,0)
+ return tile
+}
+function drawRelief(a){
+ let tile=reliefTiles.get(a)
+ if(!tile){tile=reliefTint(a);reliefTiles.set(a,tile)}
+ c.drawImage(tile,Math.round(a.x-tile.width*1.5),Math.round(a.y-tile.height*1.5),tile.width*3,tile.height*3)
 }
 const houseColors=[
  ['#8c6558','#714f4c','#be8970','#4e393b','#ddab7b'],
@@ -153,7 +172,7 @@ function crouchWalk(o,t){
  c.restore();
 }
 function swimmingPlayer(o,t,depth){
- const img=actor[o.g?.gun!=null?0:7],width=playerWidth(o.g?.gun!=null?0:7,false),
+ const armed=gun(weaponId(o),o.g).clip>0,img=actor[armed?0:7],width=playerWidth(armed?0:7,false),
  fraction=depth===2?.46:.60,sourceH=Math.max(1,Math.round(img.height*fraction)),height=width*sourceH/img.width;
  const phase=o.moving?Math.sin(t*8):Math.sin(t*2.7),bob=phase*(o.moving?1.6:.8);
  c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale(o.face||1,1);
@@ -175,16 +194,42 @@ function waterContainer(img,x,y,width,t,depth){
  c.drawImage(img,0,0,img.width,sourceH,-width/2,-height,width,height);
  c.restore();waterRipples(x,y,width,t,x);
 }
+// Compose only gun-free upper body and the bottom legs of movement frames.
+function unarmedPlayer(o,t,ship,id){
+ const img=actor[7],width=playerWidth(7,ship),standing=width*img.height/img.width
+ const stepIndex=o.roll?5:o.jump?6:o.low&&!o.moving?4:[1,2,1,3][t*11&3]
+ if(!o.moving&&!o.low&&!o.jump&&!o.roll){sprite(img,o.x,o.y,width,o.face||1);return}
+ const leg=actor[stepIndex],split=Math.round(leg.height*.70),upper=Math.round(img.height*.68),short=o.low?.80:o.roll?.70:1,jump=o.jump?Math.sin(o.jump*5.236)*37:0
+ const height=standing*short,bodyH=height*.70,legWidth=playerWidth(stepIndex,ship)*.78
+ c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale(o.face||1,1);
+ c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,width*.46,width*.12,0,0,6.3);c.fill();
+ c.drawImage(leg,0,split,leg.width,leg.height-split,-legWidth/2,-height+bodyH-jump,legWidth,height-bodyH);
+ c.drawImage(img,0,0,img.width,upper,-width/2,-height-jump,width,bodyH);
+ c.restore();
+}
+function meleeInHand(o,id,ship){
+ if(id==null||D[id]?.k!=='melee')return
+ const scale=playerWidth(7,ship)/actor[7].width*actor[7].height/40
+ c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale((o.face||1)*scale,scale);
+ // Pixel silhouette: dark handle, metal head (or blade), no firearm.
+ rect(7,-14,3,14,'#291e2a');rect(8,-13,1,12,'#ba8260')
+ if([39,43].includes(id)){rect(7,-23,4,10,'#81b5be');rect(8,-25,2,3,'#d7e5df')}
+ else if([40,41,44].includes(id)){rect(4,-17,11,4,'#4e596f');rect(4,-18,10,2,'#acbbc8')}
+ else {rect(7,-20,4,9,'#7b8496');rect(8,-22,4,3,'#aab3bb')}
+ c.restore()
+}
 function player(o,t,anchored=false){
  const depth=view==='raid'?riverDepth(o.x,o.y,r.z):0;
- let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:o.g?.gun!=null?0:7;
+ const ship=view==='ship',id=ship?null:weaponId(o),armed=gun(id,o.g).clip>0;
+ let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:armed?0:7;
  if(anchored)o={...o,x:0,y:0};
  if(o.hide)c.globalAlpha=.6;
  if(depth&&!o.jump)swimmingPlayer(o,t,depth);
+ else if(!armed){unarmedPlayer(o,t,ship,id);meleeInHand(o,id,ship)}
  else if(i===4&&o.moving)crouchWalk(o,t);
  else sprite(actor[i],o.x,o.y,playerWidth(i,view==='ship'),o.face,o.jump?Math.sin(o.jump*5.236)*37:0);
  c.globalAlpha=1;
- if(o.flash)circle(o.x+o.face*29,o.y-(depth&&!o.jump?13:29),6,gold,true);
+ if(armed&&o.flash)circle(o.x+o.face*29,o.y-(depth&&!o.jump?13:29),6,gold,true);
 }
 function mapHUD(){
  let a=big?Math.min(w*.74,h*1.04):125,b=a*H/W,x=big?(w-a)/2:w-a-13,y=big?(h-b)/2:14
@@ -250,14 +295,14 @@ function paint(t){
  for(let j=0;j<20;j++){let d=j*6,col='#b4c5ec19';rect(-500,cy,620-d,visibleH,col);rect(W-120+d,cy,600,visibleH,col);rect(cx,-600,visibleW,720-d,col);rect(cx,H-120+d,visibleW,650,col)}
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
- let a=weapon(),i=r.g.gun,L=nearby(),ex=exitPoint(),x=w/2,y=h/2
+ let a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
  rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
  label(expandedWorld()?(r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
  label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
- label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'∞')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
+ label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
  let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':ex?'[E]  Эвакуация':''

@@ -133,7 +133,7 @@ function transferBox(i,n,intoBag=true,quick=false,defer=null){
  let packed=n
  if(quick){
   if(!intoBag||n!==1)return 'Недоступное действие'
-  if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4;packed=0}
+  if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.activeWeapon='gun';r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4;packed=0}
   else return 'Предмет нельзя использовать сейчас'
  }else{
   const field=intoBag?healingField(i):null,ready=field?Math.min(n,healingSpace(i)):0
@@ -210,7 +210,22 @@ function launch(mode){
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
  terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+// Keep equipped slots stable across switching; old raids used the primary slot as the active hand.
+function activeWeaponSlot(a=r){
+ if(a?.activeWeapon==='fists')return 'fists'
+ if(['gun','alt'].includes(a?.activeWeapon)&&a.g[a.activeWeapon]!=null)return a.activeWeapon
+ return a?.g?.gun!=null?'gun':a?.g?.alt!=null?'alt':'fists'
+}
+function weaponId(a=r){const k=activeWeaponSlot(a);return k==='fists'?null:a.g[k]}
+function selectWeapon(k){
+ if(!r||!['gun','alt','fists'].includes(k)||(k!=='fists'&&r.g[k]==null)||activeWeaponSlot()===k)return false
+ r.activeWeapon=k;r.wait=0;r.cd=Math.max(r.cd||0,.25);r.flash=0;fire=false;save();return true
+}
+function cycleWeapon(){
+ const available=['gun','alt','fists'].filter(k=>k==='fists'||r.g[k]!=null)
+ selectWeapon(available[(available.indexOf(activeWeaponSlot())+1)%available.length])
+}
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i])receive(i,win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity))
@@ -274,13 +289,13 @@ function strike(e,n,bullet){
  if(marked&&combo(1)&&bullet)r.armor=Math.min(200,r.armor+20)
  e.mark=r.t+1.6;e.hp-=n;e.t=6;e.flash=.1;fx.push({x:e.x,y:e.y-50,text:n,life:.48})
  if(e.hp<=0){
- r.kills++;if(perk(2))r.armor+=8;if(perk(4))r.fast=4;if(perk(8)&&weapon().clip)r.ammo[r.g.gun]+=6
+ r.kills++;if(perk(2))r.armor+=8;if(perk(4))r.fast=4;if(perk(8)&&weapon().clip)r.ammo[weaponId()]+=6
  if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true});tell('Охранник уничтожен · трофей в капсуле')}
  if(perk(7))blast(e,122,combo(4)?125:62)
  gain(e.k>=4?5:1)
  }
 }
-function reload(){let i=r.g.gun;if(!r.wait&&r.mag[i]<weapon().clip&&r.ammo[i])r.wait=1.48*(hot(4)?.75:1)*(perk(19)?.5:1)*(r.g.m4!=null?.8:1)*(r.hp[3]?1:1.6)}
+function reload(){let i=weaponId();if(i!=null&&!r.wait&&r.mag[i]<weapon().clip&&r.ammo[i])r.wait=1.48*(hot(4)?.75:1)*(perk(19)?.5:1)*(r.g.m4!=null?.8:1)*(r.hp[3]?1:1.6)}
 function target(){return r.foes.filter(e=>e.hp>0&&dist(e,r)<(r.g.m0!=null?575:408)).sort((a,b)=>dist(r,a)-dist(r,b))[0]}
 function aimVector(clientX,clientY){
  const rect=cv.getBoundingClientRect(),width=cv.width,height=cv.height;
@@ -298,10 +313,10 @@ function shot(a,dir,n,enemy=false,speed=720){
  r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86})
 }
 function shoot(){
- let a=weapon(),i=r.g.gun
+ let a=weapon(),i=weaponId()
  if(r.cd||r.wait||r.heal||r.roll)return
  if(a.clip&&!r.mag[i])return reload()
- if(r.mode===2&&(p.wear[i]||0)>=100)return tell('Поломка · смените оружие [Q]')
+ if(i!=null&&r.mode===2&&(p.wear[i]||0)>=100)return tell('Поломка · смените оружие [Q]')
  let dir=aim(),round=r.g.round-45,type=round%5===a.cal?Math.floor(round/5):0
  r.face=Math.cos(dir)>0?1:-1;r.cd=a.rate/(perk(18)?1.5:1);r.num++
  let n=a.dmg*(type===1?1.4:1)*(r.boost?2:1)*(perk(16)?1.6:1)*(perk(11)&&!r.armor?combo(7)?2:1.55:1)*(combo(9)?1.3:1)*(combo(2)&&r.hide?2:1)*(combo(11)&&r.num%3===0?3:1)*(perk(28)&&Math.random()<.25?2:1)
@@ -311,7 +326,7 @@ function shoot(){
  for(let j=0;j<count;j++){shot(r,dir+(j-(count-1)/2)*(r.g.m3!=null?.032:.065)+(Math.random()-.5)*(r.g.m7!=null?0:r.hp[4]?.022:.2),n);Object.assign(r.shots.at(-1),{type,boost:r.boost&&combo(0)})}
  r.noise=hot(14)||r.g.m2!=null?.08:1;shotFX(false,0,a.i,r.g.m2!=null)
  }else{for(let e of r.foes)if(dist(e,r)<90)strike(e,n,true);beep(220)}
- r.boost=false;r.flash=.095
+ r.boost=false;r.flash=a.clip?.095:0
 }
 
 
@@ -319,7 +334,10 @@ function act(k){
  if(!r||menu)return
  if(k==='KeyE')interact()
  if(k==='KeyR')reload()
- if(k==='KeyQ'){let g=r.g;[g.gun,g.alt]=[g.alt,g.gun];r.wait=0;r.cd=.25}
+ if(k==='KeyQ')cycleWeapon()
+ if(k==='Digit1')selectWeapon('gun')
+ if(k==='Digit2')selectWeapon('alt')
+ if(k==='Digit3')selectWeapon('fists')
  if(k==='KeyF')r.lights=!r.lights
  if(k==='KeyM')big=!big
  if(k==='KeyH'&&startHealing())save()
@@ -426,7 +444,8 @@ function tick(dt){
  if(r.t>=r.event){r.event+=Math.max(15,48-r.t/24);spawn(clamp(r.x+(Math.random()<.5?410:-410),60,W-60),clamp(r.y+pick([-220,220]),90,H-90),pick([0,1,2,3]))}
  if(perk(12)&&r.t-(r.last||0)>4&&(r.t|0)!==((r.t-dt)|0))restore(1)
  if(r.heal&&(r.heal=Math.max(0,r.heal-dt))===0)restore(21*(hot(9)?2:1)*(perk(10)?2:1))
- let i=r.g.gun
+ let i=weaponId()
+ if(i==null||!weapon().clip)r.wait=0
  if(r.wait&&(r.wait=Math.max(0,r.wait-dt))===0){
  let n=Math.min(weapon().clip-r.mag[i],r.ammo[i]);r.mag[i]+=n;r.ammo[i]-=n;beep(432)
  if(perk(9))r.foes.forEach(e=>{if(dist(e,r)<180){e.stun=r.t+2;if(combo(5))strike(e,50,false)}})

@@ -108,6 +108,20 @@ function healingPanel(){
  }
  return '<div class="healing-panel"><h3>Запас лечения</h3><div class="healing-columns"><section><b>Аптечки '+(r.med||0)+'/3</b><div class="grid">'+entries('med')+'</div>'+P('heal-now','Лечить · H',!canHeal())+'</section><section><b>Реаниматоры '+(r.revive||0)+'/1</b><div class="grid">'+entries('revive')+'</div><small>Срабатывает автоматически при смертельном уроне.</small></section></div><small>Запас не занимает слоты рюкзака. Излишки лекарств можно переложить из рюкзака, когда освободится место.</small></div>'
 }
+function weaponButtons(){
+ const active=activeWeaponSlot()
+ return ['gun','alt','fists'].map((k,j)=>{
+  const id=r?.g?.[k],empty=k!=='fists'&&id==null
+  return B('KeyWeapon:'+k,'<small>'+['1 · Основное','2 · Запасное','3 · Кулаки'][j]+'</small><span>'+(k==='fists'?'Кулаки':empty?'Пусто':D[id].name)+'</span>',active===k?'weapon-slot sel':'weapon-slot',empty)
+ }).join('')
+}
+function refreshWeaponHUD(){
+ if(view!=='raid'||!r)return
+ const hud=$('.weapon-switch')
+ if(!hud)return
+ const markup=weaponButtons()
+ if(hud.dataset.markup!==markup){hud.dataset.markup=markup;hud.innerHTML=markup}
+}
 function refreshHealingHUD(){
  if(view!=='raid'||!r)return
  const btn=$('.hud [data-a="heal-now"]')
@@ -199,7 +213,7 @@ function drawUI(){
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('heal-now',healingLabel(),'heal-hud',!canHeal())}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 M карта　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('heal-now',healingLabel(),'heal-hud',!canHeal())}</div><div class="weapon-switch" aria-label="Выбор оружия">${weaponButtons()}</div>`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B('Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 H лечить　 Q смена / 1–3　 Tab груз</div>')
  if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${menu!=='Резонанс'?B('close','✕'):''}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
  $('#ui').innerHTML=html
 }
@@ -217,7 +231,7 @@ function panel(){
  <p>2. Для быстрой добычи вернись к зелёному кругу слева. Нажми E и удерживай позицию до взлёта. Чтобы открыть следующий сектор, сначала забери жёлтый сигнал справа внизу. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
  <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. Рейд останавливается в меню.`
- case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'
+ case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
  case 'Пауза':return row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
  case 'Итоги':return result+P('close','На корабль')
@@ -251,11 +265,23 @@ function inventory(){
  let list=(m||cat?activeItems.map(d=>d.id):ids(p.stock)).filter(j=>(!m||D[j].trade)&&(!group||j>=bounds[group-1]&&j<bounds[group]))
  return html+grid(list.map(j=>B('item:'+j,item(j,(m?money(price(j))+' STR · ':'')+'×'+(p.stock[j]||0)),i===j?'sel':'')))
 }
+function devicePanel(){
+ if(!online)return ''
+ const code=s.device?.expires>Date.now()/1000?s.device.code:null
+ return '<h3>Вход на другом устройстве</h3><p>Открой игру на телефоне и введи код в обычном окне входа. Прогресс общий. Перед сменой устройства закончи рейд, сохрани прогресс и закрой игру на первом устройстве. Не играй одновременно на двух устройствах. Не передавай этот код другим людям.</p>'+
+ (code&&/^d-[a-f0-9]{32}$/.test(code)?'<div class="device-code"><input readonly aria-label="Одноразовый код устройства" value="'+code+'">'+B('device-copy','Скопировать')+'</div><small>Код действует 10 минут после выдачи и только один раз.</small>':'')+
+ (s.devicePending?'<p role="status">Получаем код…</p>':B('device-code',code?'Создать новый код':'Получить код для телефона','',!!r||!!failed))+
+ (failed?'<p class="warn">Сохранение не синхронизировано. Сначала восстанови связь с сервером.</p>':r?'<p>Код доступен после завершения рейда.</p>':'')+
+ (s.deviceMessage?'<p role="status">'+s.deviceMessage+'</p>':'')
+}
 function click(cmd){
  let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0,detailPos=$('.inspector')?.scrollTop||0
+ if(a==='KeyWeapon'){if(view==='raid'&&!menu)selectWeapon(b);return}
  if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
  if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
  if(busy)return tell('Синхронизация…')
+ if(a==='device-code')return menu==='Настройки'&&issueDeviceCode()
+ if(a==='device-copy')return menu==='Настройки'&&copyDeviceCode()
  if(a==='inspect')return menu==='Контейнер'&&chooseContainer(b,+v)
  const gearScroll=s.gearSlot?$('.gear-candidates')?.scrollTop||0:0,openedGear=s.gearSlot
  const boxScroll=menu==='Контейнер'?$('.loot-box-list')?.scrollTop||0:0,bagScroll=menu==='Контейнер'?$('.loot-bag-list')?.scrollTop||0:0

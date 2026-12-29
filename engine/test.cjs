@@ -172,7 +172,7 @@ console.log('PASS 250 items, menus, loss, safe, 10 story sectors, all 45 weapons
 
 // Character frames have equal standing height while walking and running.
 actor=[{width:50,height:80},{width:80,height:70},{width:60,height:76},{width:85,height:68},{width:78,height:55},{width:90,height:50},{width:70,height:60},{width:46,height:81}]
-for(const ship of [true,false])for(const i of [0,1,2,3,7])assert.ok(Math.abs(playerWidth(i,ship)*actor[i].height/actor[i].width-(ship?46:40))<1e-8)
+for(const ship of [true,false])for(const i of [0,1,2,3,7])assert.ok(Math.abs(playerWidth(i,ship)*actor[i].height/actor[i].width-(ship?64:40))<1e-8)
 assert.equal(WORLD_ZOOM,.87)
 for(const kind of [0,1,2,9,10,11,12,13,14]){
  scene=[{x:500,y:500,w:120,k:kind}]
@@ -219,6 +219,20 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
 {
  const oldCanvas=cv,oldContext=c,oldBoxes=r.boxes,oldFoes=r.foes,oldX=r.x,oldY=r.y,oldActor=actor,oldAtlas=atlas;
  const oldWidth=global.innerWidth,oldHeight=global.innerHeight,oldMediaFloor=media.floor,oldMediaSteel=media.steel;
+ const oldCreate=global.document.createElement
+ global.document.createElement=()=>{const tile={};tile.getContext=()=>({
+  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:img=>{tile.image=img}
+ });return tile}
+ const sampleHill=relief.at(-1),geometry=JSON.stringify(sampleHill),tile=reliefTint(sampleHill),pixels=tile.image.data
+ assert.equal(JSON.stringify(sampleHill),geometry)
+ assert.deepEqual(reliefTint(sampleHill).image.data,pixels)
+ assert.equal(pixels[3],0)
+ let brights=0,darks=0
+ for(let k=0;k<pixels.length;k+=4){
+  assert.ok(pixels[k+3]<=123)
+  if(pixels[k+3]>35){if(pixels[k]>90)brights++;else darks++}
+ }
+ assert.ok(brights>50&&darks>50)
  const painted=[],imgs=[],fills=[];
  cv={width:0,height:0,style:{}}
  c=new Proxy({createRadialGradient:()=>({addColorStop(){}}),strokeText(str){painted.push(str)},drawImage(img){imgs.push(img)},fill(){fills.push(this.fillStyle)}},{
@@ -228,7 +242,8 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  r.foes=[];r.x=380;r.y=1100;r.boxes=[{x:526,y:1100,k:4,i:157,taken:true},{x:654,y:1008,k:6,i:120,items:{120:1},native:{120:1}}]
  global.innerWidth=1920;global.innerHeight=1080;paint(1)
  assert.ok(painted.includes('СКЛАД'));assert.ok(painted.includes('Новый сектор · 1 × 1 км'))
- assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
+ assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
+ const cachedHill=reliefTiles.get(sampleHill);paint(2);assert.equal(reliefTiles.get(sampleHill),cachedHill);assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
  painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
  // Round-trip a depleted container and a partial container; opening either must never call loot generation.
  const saved=JSON.parse(JSON.stringify(r));r=saved;terrain()
@@ -236,7 +251,7 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  r.x=654;r.y=1008;menu='';interact();assert.equal(menu,'Контейнер');assert.deepEqual(r.boxes[1].items,{120:1});click('close')
  assert.deepEqual(r.boxes.map(a=>[a.x,a.y]),[[526,1100],[654,1008]])
  r.boxes=oldBoxes;r.foes=oldFoes;r.x=oldX;r.y=oldY;terrain()
- cv=oldCanvas;c=oldContext;actor=oldActor;atlas=oldAtlas;media.floor=oldMediaFloor;media.steel=oldMediaSteel;global.innerWidth=oldWidth;global.innerHeight=oldHeight
+ global.document.createElement=oldCreate;cv=oldCanvas;c=oldContext;actor=oldActor;atlas=oldAtlas;media.floor=oldMediaFloor;media.steel=oldMediaSteel;global.innerWidth=oldWidth;global.innerHeight=oldHeight
 }
 const savedExpanded=JSON.parse(JSON.stringify(r));savedExpanded.world=2;
 const oldExpanded=JSON.stringify(savedExpanded);r=savedExpanded;terrain()
@@ -270,6 +285,26 @@ swimmer.x=rx+70;draws=[];player(swimmer,.1);assert.equal(draws[0][4],Math.round(
 swimmer.x=rx+400;swimmer.low=true;draws=[];player(swimmer,0);player(swimmer,.125);assert.equal(draws.length,4);assert.notEqual(draws[0][0],draws[2][0]);assert.equal(draws[1][0],actor[4]);assert.equal(draws[3][0],actor[4]);
 r.x=rx;r.y=ry;r.boxes=[{...pos,k:4,i:157,taken:false}];assert.equal(nearby(),r.boxes[0]);assert.equal(r.boxes[0].x,rx);assert.equal(r.boxes[0].y,ry);
 console.log('PASS animated crouch steps, clipped swimming silhouette, shallow 25% stationary / deep 15% rocking box and unchanged accessibility');
+// Gun-free player composition and slot synchronization, including old raid saves.
+swimmer.x=rx+400;swimmer.g={};swimmer.low=false;swimmer.moving=false;draws=[];player(swimmer,0);assert.equal(draws[0][0],actor[7])
+for(const pose of [{moving:true},{low:true,moving:true},{low:true,moving:false},{roll:.15,moving:true},{jump:.3,moving:true}]){
+ Object.assign(swimmer,{moving:false,low:false,roll:0,jump:0},pose);draws=[];player(swimmer,.1);assert.equal(draws.length,2);assert.equal(draws[1][0],actor[7]);assert.ok(draws[0][2]>=Math.round(draws[0][0].height*.70))
+}
+swimmer.x=rx;Object.assign(swimmer,{moving:true,low:false,roll:0,jump:0,g:{gun:2},activeWeapon:'fists'});draws=[];player(swimmer,.1);assert.equal(draws[0][0],actor[7])
+view='ship';draws=[];player({x:490,y:365,face:1,moving:false},0);assert.equal(draws[0][0],actor[7]);assert.equal(draws[0][4],64)
+p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2);r.foes=[];r.mag[2]=8;r.ammo[2]=22;r.mag[0]=4;r.ammo[0]=33
+assert.equal(weaponId(),2);assert.ok(weaponButtons().includes(D[0].name))
+act('KeyQ');assert.equal(weaponId(),0);assert.equal(r.g.gun,2);assert.equal(r.g.alt,0);assert.equal(r.mag[0],4)
+r.cd=0;shoot();assert.equal(r.mag[0],3);assert.equal(r.mag[2],8)
+act('KeyQ');assert.equal(weaponId(),null);assert.equal(weapon().name,'Кулаки')
+r.cd=0;const shotsBefore=r.shots.length;shoot();assert.equal(r.shots.length,shotsBefore);assert.equal(r.flash,0)
+click('KeyWeapon:gun');assert.equal(weaponId(),2);assert.equal(r.ammo[2],22)
+act('Digit2');assert.equal(weaponId(),0);act('Digit3');assert.equal(weaponId(),null)
+assert.equal(weaponId(JSON.parse(JSON.stringify(r))),null)
+delete r.activeWeapon;delete r.g.gun;assert.equal(weaponId(),0);assert.equal(selectWeapon('gun'),false)
+delete r.g.alt;assert.equal(weaponId(),null);assert.ok(weaponButtons().includes('Пусто'))
+console.log('PASS enlarged HQ pilot, unarmed stand/move/crouch/roll/jump/swim, stable weapon slots, HUD and keyboard switching, independent ammo and legacy save')
+
 
 audio=undefined;cv=mock;
 // Exact screenshot case: 3/4 slots, 4/5 kg; 3 kg costume is refused for weight only.
@@ -412,5 +447,15 @@ p.stock[5]=1;assert.equal(fitsGear('gun',5),true);click('equip:gun');assert.equa
 click('gear-slot:gun');assert.equal(p.gear.gun,5);click('off:gun');assert.equal(p.gear.gun,5)
 console.log('PASS inline equipment picker, compatible candidates, secondary comparison, explicit atomic swap and full storage')
 console.log('PASS stable list scroll, selected inspector, actual equipment comparison, recipe preview, and safe storage overflow');
+p=fresh();menu='Настройки';s={};online=true;failed=false;r=null;
+assert.ok(panel().includes('Получить код для телефона'));
+const fakeCode='d-'+'a'.repeat(32);
+s.device={code:fakeCode,expires:Math.floor(Date.now()/1000)+600};
+assert.ok(panel().includes(fakeCode));assert.ok(!JSON.stringify(p).includes(fakeCode));
+s.device.expires=0;assert.ok(!panel().includes(fakeCode));
+s.device={code:'<img onerror=alert(1)>',expires:Math.floor(Date.now()/1000)+600};assert.ok(!panel().includes('onerror'));
+failed=true;assert.match(panel(),/data-a="device-code"[^>]*disabled/);
+online=false;assert.ok(!panel().includes('Вход на другом устройстве'));
+console.log('PASS device settings: secure code display, expiry, no saved secret, failed-save gate, offline hiding');
 clearTimeout(timer)
 })();`)

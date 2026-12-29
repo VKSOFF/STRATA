@@ -209,6 +209,39 @@ async function sync(quiet=false){
  })()
  try{await marketRead}finally{marketRead=null}
 }
+function redrawDevice(state){
+ if(menu!=='Настройки'||s!==state)return
+ const scroll=$('.content')?.scrollTop||0
+ drawUI();if($('.content'))$('.content').scrollTop=scroll
+}
+async function issueDeviceCode(){
+ if(!online||failed||r||s.devicePending)return
+ const state=s;state.devicePending=true;state.deviceMessage='';redrawDevice(state)
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000)
+ try{
+  await queue
+  if(failed)throw Error()
+  const response=await fetch('/api/device-code',{method:'POST',cache:'no-store',signal:controller.signal})
+  if(response.status===429)state.deviceMessage='Новый код можно получить через минуту после предыдущего.'
+  else if(response.status===401)state.deviceMessage='Сеанс истёк. Войди снова.'
+  else {
+   if(!response.ok)throw Error()
+   const data=await response.json()
+   if(!/^d-[a-f0-9]{32}$/.test(data?.code)||!Number.isSafeInteger(data.expires)||data.expires<=Date.now()/1000)throw Error()
+   state.device={code:data.code,expires:data.expires}
+   const generated=state.device
+   setTimeout(()=>{if(state.device===generated){delete state.device;redrawDevice(state)}},Math.max(0,data.expires*1000-Date.now()))
+  }
+ }catch{state.deviceMessage='Не удалось получить код. Попробуй через минуту.'}
+ finally{clearTimeout(timeout);delete state.devicePending;redrawDevice(state)}
+}
+async function copyDeviceCode(){
+ const state=s
+ if(!state.device||state.device.expires<=Date.now()/1000)return
+ try{await navigator.clipboard.writeText(state.device.code);state.deviceMessage='Код скопирован.'}
+ catch{state.deviceMessage='Выдели и скопируй код вручную.'}
+ redrawDevice(state)
+}
 function save(trade){
  if(!online){
  try{localStorage.setItem('strata-v09',JSON.stringify(p))}catch{localOK=false}
@@ -363,7 +396,7 @@ async function start(){
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
  if(r&&view==='raid'&&(!menu||menu==='Контейнер')&&t-ts>10000){save();ts=t}
  if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
- refreshHealingHUD();paint(t/1000);requestAnimationFrame(frame)
+ refreshHealingHUD();refreshWeaponHUD();paint(t/1000);requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)
 }

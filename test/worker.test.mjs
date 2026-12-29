@@ -10,7 +10,7 @@ const sha=code=>createHash('sha256').update(code).digest('hex');
 const state=(tag='Пилот 1234')=>({tag,cash:15000,zone:0,cycle:0,stats:[0,0,0,0,0],stock:{157:5},plans:[],raid:null});
 const make=()=>{
   const sqlite=new DatabaseSync(':memory:');
-  for(const name of ['0001_game','0002_alpha'])sqlite.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_game','0002_alpha','0003_device_codes'])sqlite.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
   let batchAvailable=true;
   const api={
     prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first(){return s.get(...args)??null},all(){return {results:s.all(...args)}}}}}},
@@ -128,4 +128,35 @@ test('save reload is authenticated, read-only and independent of market or leade
   }
   assert.deepEqual(await (await d.fetch('/api/orbit?scope=save',{headers:{Cookie:b}})).json(),{data:null});
   assert.equal(d.sqlite.prepare('select count(*) AS n from users').get().n,1);
+});
+
+test('device pairing is authenticated, rate limited, expiring, single-use, session-preserving and profile isolated',async()=>{
+ const d=make(), a=(await d.login(d.invite('one'))).cookie,b=(await d.login(d.invite('two'))).cookie;
+ const x=state(),y=state('Пилот 2345');
+ await d.push(a,0,x);await d.push(b,0,y);
+ const issue=(cookie,from=origin)=>d.fetch('/api/device-code',{method:'POST',headers:{Cookie:cookie,Origin:from}});
+ assert.equal((await issue('')).status,401);
+ assert.equal((await issue(a,'https://evil.example')).status,403);
+ assert.equal((await d.fetch('/api/device-code',{headers:{Cookie:a}})).status,405);
+ const res=await issue(a);assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'private, no-store');
+ const {code,expires}=await res.json();assert.match(code,/^d-[a-f0-9]{32}$/);assert.ok(expires>Date.now()/1000+590);
+ const row=d.sqlite.prepare('select * from device_codes where uid=?').get('one');assert.equal(row.digest,sha(code));
+ assert.equal((await issue(a)).status,429);
+ const other=await (await issue(b)).json();assert.notEqual(other.code,code);
+ const redeemed=await Promise.all([d.login(code),d.login(code)]);assert.deepEqual(redeemed.map(x=>x.res.status).sort(),[303,401]);
+ const phone=redeemed.find(x=>x.res.status===303).cookie;
+ assert.deepEqual((await d.get(phone)).data,(await d.get(a)).data);
+ assert.equal(JSON.parse((await d.get(phone)).data.body).tag,x.tag);assert.equal(JSON.parse((await d.get(b)).data.body).tag,y.tag);
+ assert.equal((await d.push(phone,1,{...x,cash:1234})).status,200);
+ assert.equal(JSON.parse((await d.get(a)).data.body).cash,1234);
+ assert.equal((await d.push(a,1,x)).status,409);
+ d.sqlite.exec("UPDATE device_codes SET issued_at=0 WHERE uid='one'");
+ const newer=await (await issue(a)).json();
+ d.sqlite.exec("UPDATE device_codes SET issued_at=0 WHERE uid='one'");
+ const latest=await (await issue(a)).json();
+ assert.equal((await d.login(newer.code)).res.status,401);
+ d.sqlite.exec("UPDATE device_codes SET expires=0 WHERE uid='one'");
+ assert.equal((await d.login(latest.code)).res.status,401);
+ assert.equal((await d.get(phone)).data.rev,2);
+ assert.equal((await d.get(b)).data.rev,1);
 });

@@ -1,10 +1,11 @@
 const SESSION_KEY = '__Host-strata_alpha';
 const SESSION_AGE = 30 * 24 * 60 * 60;
+const DEVICE_AGE = 10 * 60, DEVICE_COOLDOWN = 60;
 const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('');
 const sha256 = async value => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const json = (value, status=200) => Response.json(value, {status, headers:{'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'}});
-const loginHtml = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STRATA · Закрытая альфа</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#10132b;color:#f5f4ec;font:17px system-ui}main{width:min(88vw,28rem)}h1{color:#ffc15c;letter-spacing:.13em}p{line-height:1.55}input,button{box-sizing:border-box;width:100%;margin-top:.65rem;padding:.8rem;border:1px solid #625a87;border-radius:4px;font:inherit}input{background:#1c1e39;color:#fff}button{background:#ffbf59;color:#211832;font-weight:700}</style><main><h1>STRATA</h1><p>Северный предел · закрытая альфа</p><form action="/alpha/login" method="post"><label for="code">Код приглашения</label><input id="code" name="code" type="password" maxlength="32" minlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти в игру</button></form></main></html>';
+const loginHtml = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STRATA · Закрытая альфа</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#10132b;color:#f5f4ec;font:17px system-ui}main{width:min(88vw,28rem)}h1{color:#ffc15c;letter-spacing:.13em}p{line-height:1.55}input,button{box-sizing:border-box;width:100%;margin-top:.65rem;padding:.8rem;border:1px solid #625a87;border-radius:4px;font:inherit}input{background:#1c1e39;color:#fff}button{background:#ffbf59;color:#211832;font-weight:700}</style><main><h1>STRATA</h1><p>Северный предел · закрытая альфа</p><form action="/alpha/login" method="post"><label for="code">Код приглашения или устройства</label><input id="code" name="code" type="password" maxlength="34" minlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти в игру</button></form></main></html>';
 const csp = "default-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const page = (message='', status=200) => new Response(loginHtml.replace('</form>', '</form>'+(message?'<p role="alert">'+message+'</p>':'')), {status,headers:{
   'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
@@ -23,16 +24,30 @@ async function login(req, db) {
   if(!guard(req)) return page('Открой игру по ссылке и повтори вход.',403);
   const bytes=await readLimited(req,512);if(!bytes)return page('Проверь код приглашения.',400);
   const code=new URLSearchParams(bytes).get('code')?.trim().toLowerCase();
-  if(!code||!/^[a-f0-9]{32}$/.test(code))return page('Проверь код приглашения.',400);
+  if(!code||!(/^[a-f0-9]{32}$/.test(code)||/^d-[a-f0-9]{32}$/.test(code)))return page('Проверь код входа.',400);
   const digest=await sha256(code), token=random(), time=now();
   try{
-    await db.batch([
+    if(code.startsWith('d-'))await db.batch([
+      stmt(db,'UPDATE device_codes SET used_at=? WHERE digest=? AND used_at IS NULL AND expires>?',time,digest,time),
+      stmt(db,guardSQL),
+      stmt(db,'INSERT INTO sessions(digest,uid,expires) SELECT ?,uid,? FROM device_codes WHERE digest=?',await sha256(token),time+SESSION_AGE,digest)
+    ]);
+    else await db.batch([
       stmt(db,'UPDATE invites SET used_at=? WHERE digest=? AND used_at IS NULL',time,digest),
       stmt(db,guardSQL),
       stmt(db,'INSERT INTO sessions(digest,uid,expires) SELECT ?,uid,? FROM invites WHERE digest=?',await sha256(token),time+SESSION_AGE,digest)
     ]);
-  }catch{return page('Код недействителен или уже использован.',401)}
+  }catch{return page('Код недействителен, истёк или уже использован.',401)}
   return new Response(null,{status:303,headers:{Location:'/','Set-Cookie':SESSION_KEY+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+SESSION_AGE,'Cache-Control':'private, no-store'}});
+}
+async function deviceCode(req,db,uid){
+  if(req.method!=='POST')return json({},405);
+  if(!guard(req))return json({},403);
+  const code='d-'+hex(crypto.getRandomValues(new Uint8Array(16))), time=now();
+  const issued=await stmt(db,`INSERT INTO device_codes(uid,digest,issued_at,expires,used_at) VALUES(?,?,?,?,NULL)
+    ON CONFLICT(uid) DO UPDATE SET digest=excluded.digest,issued_at=excluded.issued_at,expires=excluded.expires,used_at=NULL
+    WHERE device_codes.issued_at<=? RETURNING expires`,uid,await sha256(code),time,time+DEVICE_AGE,time-DEVICE_COOLDOWN).first();
+  return issued?json({code,expires:issued.expires}):json({error:'rate_limited'},429);
 }
 async function readLimited(req, limit) {
   if(!req.body || Number(req.headers.get('content-length'))>limit)return null;
@@ -126,6 +141,7 @@ export default {
         return json({},401);
       }
       if(path==='/api/orbit')return await orbit(req,env.DB,uid);
+      if(path==='/api/device-code')return await deviceCode(req,env.DB,uid);
       if(req.method!=='GET'&&req.method!=='HEAD')return json({},405);
       const response=await env.ASSETS.fetch(req);
       const headers=new Headers(response.headers);
