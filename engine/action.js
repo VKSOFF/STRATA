@@ -1,16 +1,66 @@
 
 let keys={},stick={},mouse={},fire=false,hero={x:490,y:365},scene=[],fx=[],result='',big=false
-const W=3050,H=2150,home={x:270,y:1100},secret={x:2790,y:430},signal={x:2350,y:1480},names=['Гончая','Зонд','Старатель','Паук',...bossNames]
-function seeded(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
-function terrain(){
- const rnd=seeded(71+r.z*126);scene=[]
- for(let i=0;i<590;i++){
- let x=rnd()*W,y=rnd()*H,k=i<12?9+(i+r.z)%4:i<210?(r.z>=6?13+(i%2):rnd()<.7?0:1):i<290?2:3
- let w=k>=9?(i<12?155:54):[72,98,63,38][k]
- if([home,secret,signal,...r.boxes].every(a=>dist(a,{x,y})>Math.max(a===home||a===secret?152:40,w*.65)))scene.push({x,y,k,w:w*(.7+rnd()*.6)})
+let W=3050,H=2150
+const home={x:270,y:1100},secret={x:2790,y:430},signal={x:2350,y:1480},names=['Гончая','Зонд','Старатель','Паук',...bossNames]
+const expandedWorld=()=>r?.world===2
+function setRaidWorld(){
+ W=expandedWorld()?4800:3050;H=expandedWorld()?4800:2150
+ Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
+ Object.assign(signal,expandedWorld()?{x:3730,y:3690}:{x:2350,y:1480})
+}
+let buildings=[],relief=[],propIndex,propIndexSource
+const broadphase=180
+function mapIndex(){
+ propIndex=new Map();propIndexSource=scene
+ for(const a of scene){
+  if(!footprints[a.k])continue
+  for(let col=Math.floor((a.x-a.w*.55-10)/broadphase);col<=Math.floor((a.x+a.w*.55+10)/broadphase);col++)
+   for(let row=Math.floor((a.y-a.w*.48-10)/broadphase);row<=Math.floor((a.y+a.w*.48+10)/broadphase);row++){
+    const key=col+row*100,list=propIndex.get(key)||[];list.push(a);propIndex.set(key,list)
+   }
  }
- // Keep seeded placements stable for saved raids; remove only solid obstacles too close to goals.
- scene=scene.filter(a=>!footprints[a.k]||[home,secret,signal,...r.boxes].every(b=>dist(a,b)>Math.max(b===home||b===secret?170:85,a.w*.7)))
+}
+function seeded(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function buildLandscape(){
+ // Do not store scenery in the save: positions are fixed by sector + the raid's world version.
+ const rand=seeded(826+r.z*51)
+ const sites=[[872,1335,238,166],[1770,2860,292,204],[3060,1980,276,184],[4070,3370,326,222],[3460,960,250,176]]
+ buildings=sites.map(([x,y,w,h],i)=>({x:x+(i?Math.floor((rand()-.5)*140):0),y:y+(i?Math.floor((rand()-.5)*220):0),w,h,variant:(r.z+i)%4}))
+ // Low slopes don't block movement; cliff-face boulders are normal solid scenery.
+ relief=Array.from({length:15},(_,i)=>{
+ const right=i%2,x=(right?2940:480)+rand()*(right?1500:1430),y=410+rand()*3950
+ return {x,y,rx:160+rand()*210,ry:115+rand()*120,phase:rand()*8,kind:(r.z+i)%6}
+ })
+}
+function terrain(){
+ setRaidWorld();scene=[];buildings=[];relief=[]
+ if(!expandedWorld()){
+  const rnd=seeded(71+r.z*126)
+  for(let i=0;i<590;i++){
+   let x=rnd()*W,y=rnd()*H,k=i<12?9+(i+r.z)%4:i<210?(r.z>=6?13+(i%2):rnd()<.7?0:1):i<290?2:3
+   let w=k>=9?(i<12?155:54):[72,98,63,38][k]
+   if([home,secret,signal,...r.boxes].every(a=>dist(a,{x,y})>Math.max(a===home||a===secret?152:40,w*.65)))scene.push({x,y,k,w:w*(.7+rnd()*.6)})
+  }
+  scene=scene.filter(a=>!footprints[a.k]||[home,secret,signal,...r.boxes].every(b=>dist(a,b)>Math.max(b===home||b===secret?170:85,a.w*.7)))
+ }else{
+  buildLandscape()
+  const rnd=seeded(71+r.z*126),goals=[home,secret,signal,...r.boxes.filter(a=>!a.drop)]
+  const add=(x,y,k,w)=>{
+   if(x<85||y<85||x>W-85||y>H-85||goals.some(a=>dist(a,{x,y})<Math.max(a===home||a===secret?195:96,w*.85)))return
+   if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+96&&Math.abs(y-b.y)<b.h/2+116))return
+   if(riverDepth(x,y,r.z)||bridgeAt(x,y,r.z))return
+   scene.push({x,y,k,w})
+  }
+  for(let i=0;i<1040;i++){
+   const x=rnd()*W,y=rnd()*H,k=i<24?9+(i+r.z)%4:i<443?(r.z>=6?13+i%2:rnd()<.77?0:1):i<578?2:3
+   add(x,y,k,(k>=9?(i<24?188:78):[106,116,85,42][k])*(.75+rnd()*.48))
+  }
+  for(const a of relief)for(let i=0;i<5;i++){
+   const t=a.phase+i*.41
+   add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
+  }
+ }
+ mapIndex()
 }
 function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
@@ -41,66 +91,118 @@ function bagLimit(i,n=1){
  if((r.bag[i]||0)+n>250)issues.push('лимит стопки 250 шт.')
  return issues.join('; ')
 }
-function transferBox(i,n,intoBag=true,quick=false){
- const a=r.boxes[s.box],d=D[i];if(!a||a.k===15||!d||dist(r,a)>=83)return 'Контейнер вне доступа'
+const healingField=i=>D[i]?.k==='med'?(i%4===3?'revive':'med'):null
+const healingCap=field=>field==='revive'?1:3
+const healingSpace=i=>{const field=healingField(i);return field?Math.max(0,healingCap(field)-(r[field]||0)):0}
+function storeHealing(i,n){
+ const field=healingField(i);r[field]=(r[field]||0)+n;inc(r.healingItems??={},i,n)
+}
+function healingIds(field){return ids(r.healingItems||{}).filter(i=>healingField(i)===field)}
+function consumeHealing(field){
+ const items=healingIds(field)
+ if(items.length&&r[field]<=items.reduce((sum,i)=>sum+r.healingItems[i],0))inc(r.healingItems,items[0],-1)
+ r[field]--
+}
+function returnHealing(field,fallback,starter){
+ let legacy=r[field]||0
+ for(const i of healingIds(field)){const n=Math.min(legacy,r.healingItems[i]);if(n)receive(i,n);legacy-=n}
+ if(legacy>starter)receive(fallback,legacy-starter)
+}
+
+const openBox=()=>r?.boxes[s.box]
+const reachableBox=a=>a&&a.k!==15&&dist(r,a)<83&&(typeof wallBetween!=='function'||!wallBetween(r.x,r.y,a.x,a.y))
+function transferBox(i,n,intoBag=true,quick=false,defer=null){
+ const a=openBox(),d=D[i];if(!reachableBox(a)||!d)return 'Контейнер вне доступа'
  const items=boxItems(a),from=intoBag?items:r.bag,to=intoBag?r.bag:items
  if(!Number.isInteger(n)||n<1||!(from[i]>=n))return 'Недостаточно предметов'
+ let packed=n
  if(quick){
   if(!intoBag||n!==1)return 'Недоступное действие'
-  if(d.k==='med'){if(i%4===3)r.revive++;else r.med++}
-  else if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4}
+  if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4;packed=0}
   else return 'Предмет нельзя использовать сейчас'
  }else{
-  const reason=intoBag?bagLimit(i,n):((!to[i]&&ids(to).length>=12)?'В контейнере нет свободного слота':(to[i]||0)+n>250?'В контейнере лимит стопки 250 шт.':'')
+  const field=intoBag?healingField(i):null,ready=field?Math.min(n,healingSpace(i)):0
+  packed=n-ready
+  const reason=intoBag?(packed?bagLimit(i,packed):''):((!to[i]&&ids(to).length>=12)?'В контейнере нет свободного слота':(to[i]||0)+n>250?'В контейнере лимит стопки 250 шт.':'')
   if(reason)return 'Нельзя переместить: '+reason
-  inc(to,i,n)
+  if(packed)inc(to,i,packed)
+  if(ready)storeHealing(i,ready)
  }
  inc(from,i,-n)
  if(!intoBag){if(r.secureLimit?.[i]!=null)r.secureLimit[i]=Math.min(r.secureLimit[i],r.bag[i]||0);if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}}
  if(intoBag){
   const fresh=Math.min(n,a.native[i]||0);inc(a.native,i,-fresh)
-  if(!quick&&safe()&&(!r.secure||r.secure.length<safe())&&!r.secure?.includes(i)&&rank(i)<4)(r.secure??=[]).push(i)
+  if(packed&&safe()&&(!r.secure||r.secure.length<safe())&&!r.secure?.includes(i)&&rank(i)<4)(r.secure??=[]).push(i)
   if(fresh){
    if(hot(17)&&!bagLimit(157))inc(r.bag,157)
-   r.loot+=fresh;gain(fresh)
+   r.loot+=fresh
+   if(defer)defer.xp+=fresh
+   else gain(fresh)
   }
-  beep(740)
+  if(!defer)beep(740)
  }
  a.taken=!ids(items).length
  if(!a.taken)a.i=ids(items)[0]
  return ''
 }
+function takeFromBox(chosen){
+ const a=openBox();if(!reachableBox(a))return {moved:0,notice:'Контейнер вне доступа'}
+ const items=boxItems(a),batch={xp:0}
+ let moved=0,remaining=0,blocked=''
+ for(const i of chosen){
+  const count=items[i]||0
+  if(!count)continue
+  let lo=0,hi=count
+  // Maximum admissible part of this stack, including medicine that fits in its own pockets.
+  const medical=healingSpace(i)
+  while(lo<hi){
+   const mid=Math.ceil((lo+hi)/2)
+   if(mid>medical&&bagLimit(i,mid-medical))hi=mid-1;else lo=mid
+  }
+  if(lo<count){remaining+=count-lo;blocked||=bagLimit(i,Math.max(1,count-medical))}
+  if(lo&&!transferBox(i,lo,true,false,batch))moved+=lo
+ }
+ if(moved)beep(740)
+ if(batch.xp)gain(batch.xp)
+ return {moved,notice:remaining?(moved?'Забрано: '+moved+' · Осталось: '+remaining+' (не поместилось)':'Не поместилось: '+blocked):moved?'Забрано: '+moved:''}
+}
 function launch(mode){
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
- r=p.raid={...home,x:380,z:p.zone,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
+ r=p.raid={...home,x:380,z:p.zone,world:2,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
  if(mode===2)for(let i of ids(p.stock).filter(i=>D[i].k==='med')){
  let n=Math.min(p.stock[i],i%4===3?1-r.revive:3-r.med)
- if(n>0){inc(p.stock,i,-n);if(i%4===3)r.revive+=n;else r.med+=n}
+ if(n>0){inc(p.stock,i,-n);storeHealing(i,n)}
  }
  for(let i of [g.gun,g.alt])if(i!=null){let a=gun(i,g);r.mag[i]=a.clip;r.ammo[i]=a.clip*(hot(6)?9:6)}
+ setRaidWorld();buildLandscape()
  let rand=seeded(78+r.z*19)
  function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,Math.random,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
  box(526,1100,4,mode===0?0:157);box(654,1008,6,120);box(signal.x,signal.y,15,236+r.z)
- for(let i=0;i<54;i++){
- let x=460+rand()*2430,y=190+rand()*1760
- let j=pick([142,157,172,120,123,132,230+r.z%6,Math.floor(142+Math.random()*76),Math.floor(Math.random()*120),218+(Math.random()*12|0)])
- if(i%6===0)j=pick([Math.floor(6+Math.random()*39),Math.floor(97+Math.random()*23),218+i%12,230+r.z%6])
- box(x,y,i%6===0?5:j>=120&&j<132?6:4,null,true)
+ // Guaranteed loot in the buildings, with fewer scattered boxes. Raid loot never respawns.
+ for(let i=0;i<buildings.length;i++){const b=buildings[i];box(b.x+(i%2?-44:42),b.y-26,i===0?6:i%2?4:5,null,true)}
+ for(let i=0,attempt=0;i<19&&attempt++<130;){
+  const x=460+rand()*(W-680),y=190+rand()*(H-380)
+  if(buildings.some(b=>Math.abs(x-b.x)<b.w/2+100&&Math.abs(y-b.y)<b.h/2+100))continue
+  if([home,secret,...r.boxes].some(b=>dist(b,{x,y})<170)||bridgeAt(x,y,r.z))continue
+  box(x,y,i%6===0?5:i%6===2?6:4,null,true);i++
  }
- for(let i=0;i<34;i++)spawn(785+Math.random()*2100,140+Math.random()*1850,i%4)
- spawn(2260,1350,4+r.z%4)
+ for(let i=0;i<42;i++){
+  const x=1040+Math.random()*(W-1220),y=140+Math.random()*(H-280)
+  if(!buildings.some(b=>insideBuilding(x,y,b,30)))spawn(x,y,i%4)
+ }
+ spawn(3580,3430,4+r.z%4)
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
  terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Доберитесь до жёлтого сигнала или вернитесь с грузом')
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&!exitPoint())&&dist(a,r)<83).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&!exitPoint())&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i])receive(i,win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity))
  if(win){
  if(a.mode===2)p.gear=a.g
  else if(a.found)receive(a.g.gun??a.g.alt)
- receive(120,Math.max(0,a.med-Number(a.mode===1)));receive(123,Math.max(0,a.revive-Number(hot(10))-Number(perk(25))))
+ returnHealing('med',120,Number(a.mode===1));returnHealing('revive',123,Number(hot(10))+Number(perk(25)))
  p.stats[1]++;p.cash+=350+a.kills*40
  if(a.log){p.high=Math.max(p.high,Math.min(9,a.z+1));p.tokens+=2;p.cash+=2500}
  }
@@ -113,7 +215,7 @@ function end(win,cause){
 }
 function gain(n=1){
  r.xp+=n
- if(r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
+ if(menu!=='Контейнер'&&r.xp>=r.next&&r.mods.length<30&&!r.options){r.xp-=r.next;r.next=Math.min(6,r.next+1);offer()}
 }
 function offer(){
  let pool=range(30).filter(i=>!perk(i)),list=[]
@@ -139,7 +241,7 @@ function damage(n){
  r.armor-=absorbed;r.hit=.38;r.last=r.t;beep(79,.17)
  if(!r.hp[j])j=1;r.hp[j]=Math.max(0,r.hp[j]-n+absorbed)
  if(!r.hp[0]||!r.hp[1]||!r.hp[2]){
- if(r.revive){r.revive--;r.hp=maxhp.map(h=>Math.ceil(h*(combo(13)?1:.5)));r.hit=2;tell('Реаниматор активирован')}
+ if(r.revive){consumeHealing('revive');r.hp=maxhp.map(h=>Math.ceil(h*(combo(13)?1:.5)));r.hit=2;tell('Реаниматор активирован')}
  else r.dead=true
  }
 }
@@ -158,7 +260,7 @@ function strike(e,n,bullet){
  e.mark=r.t+1.6;e.hp-=n;e.t=6;e.flash=.1;fx.push({x:e.x,y:e.y-50,text:n,life:.48})
  if(e.hp<=0){
  r.kills++;if(perk(2))r.armor+=8;if(perk(4))r.fast=4;if(perk(8)&&weapon().clip)r.ammo[r.g.gun]+=6
- if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4});tell('Охранник уничтожен · трофей в капсуле')}
+ if(e.k>=4){r.boss=(r.boss||0)+1;r.boxes.push({x:e.x,y:e.y,k:5,i:246+e.k-4,drop:true});tell('Охранник уничтожен · трофей в капсуле')}
  if(perk(7))blast(e,122,combo(4)?125:62)
  gain(e.k>=4?5:1)
  }
@@ -168,7 +270,7 @@ function target(){return r.foes.filter(e=>e.hp>0&&dist(e,r)<(r.g.m0!=null?575:40
 function aimVector(clientX,clientY){
  const rect=cv.getBoundingClientRect(),width=cv.width,height=cv.height;
  if(!rect.width||!rect.height)return {x:0,y:0};
- return {x:(clientX-rect.left)*width/rect.width-width/2,y:(clientY-rect.top)*height/rect.height-height/2+23*WORLD_ZOOM};
+ return {x:(clientX-rect.left)*width/rect.width-width/2,y:((clientY-rect.top)*height/rect.height-height/2+aimHeight()*WORLD_ZOOM)/groundTilt()};
 }
 function aim(){
  if(mouse.on&&!(keys.KeyJ&&!fire)){
@@ -205,7 +307,7 @@ function act(k){
  if(k==='KeyQ'){let g=r.g;[g.gun,g.alt]=[g.alt,g.gun];r.wait=0;r.cd=.25}
  if(k==='KeyF')r.lights=!r.lights
  if(k==='KeyM')big=!big
- if(k==='KeyH'&&r.med&&!r.heal&&health()<amt(maxhp)){r.med--;r.heal=1.6}
+ if(k==='KeyH'&&r.med&&!r.heal&&health()<amt(maxhp)){consumeHealing('med');r.heal=1.6}
  if(k==='KeyG'&&r.bombs){
  r.bombs--;let a=aim(),t=target(),v=t&&(!mouse.on||Math.cos(a-angle(r,t))>.85)?t:{x:r.x+200*Math.cos(a),y:r.y+200*Math.sin(a)}
  let u=r.g.bomb-132
@@ -228,13 +330,34 @@ function obstaclePenetration(x,y,a){
  const dx=(x-a.x)/rx,dy=(y-a.y+a.w*offset)/ry
  return Math.max(0,1-Math.hypot(dx,dy))*Math.min(rx,ry)
 }
-function worldPenetration(x,y){
+function insideBuilding(x,y,b,pad=0){return Math.abs(x-b.x)<b.w/2+pad&&Math.abs(y-b.y)<b.h/2+pad}
+function wallPenetration(x,y,radius=8){
  let depth=0
- for(const a of scene){
+ for(const b of buildings){
+  if(!insideBuilding(x,y,b,18+radius))continue
+  const ux=x-b.x,uy=y-b.y,hw=b.w/2,hh=b.h/2,t=9+radius,d=36-radius
+  if(Math.abs(uy)<=hh+t)depth=Math.max(depth,t-Math.abs(Math.abs(ux)-hw))
+  if(ux>-hw-t&&ux<hw+t){
+   depth=Math.max(depth,t-Math.abs(uy+hh))
+   if(Math.abs(ux)>d)depth=Math.max(depth,t-Math.abs(uy-hh))
+  }
+ }
+ return depth
+}
+function worldPenetration(x,y){
+ let depth=wallPenetration(x,y)
+ const cell=Math.floor(x/broadphase)+Math.floor(y/broadphase)*100
+ for(const a of (scene===propIndexSource?propIndex.get(cell)||[]:scene)){
   if(Math.abs(x-a.x)>a.w*.55+10||Math.abs(y-a.y)>a.w*.48+10)continue
   depth=Math.max(depth,obstaclePenetration(x,y,a))
  }
  return depth
+}
+function wallBetween(x,y,a,b){
+ if(!buildings.some(v=>Math.max(x,a)>=v.x-v.w/2-9&&Math.min(x,a)<=v.x+v.w/2+9&&Math.max(y,b)>=v.y-v.h/2-9&&Math.min(y,b)<=v.y+v.h/2+9))return false
+ const steps=Math.max(1,Math.ceil(Math.hypot(a-x,b-y)/10))
+ for(let i=1;i<=steps;i++)if(wallPenetration(x+(a-x)*i/steps,y+(b-y)*i/steps,0)>0)return true
+ return false
 }
 function cabinPenetration(x,y){
  // The image is fixed in the same 820×461 coordinates as the cabin character.
@@ -260,20 +383,24 @@ function walkSolid(o,dx,dy,raid){
 function move(dt){
  let x=(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0),y=(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0),l=Math.hypot(x,y),o=r||hero
  o.moving=l>.12;if(x&&o.moving)o.face=x>0?1:-1
- let speed=166
+ let speed=166,stepMode='walk'
  if(r){
- r.low=keys.KeyC;r.swim=r.z<6&&Math.abs(r.x-1520-155*Math.sin(r.y*.005))<85
+ r.low=keys.KeyC;r.swim=!!riverDepth(r.x,r.y,r.z)
  let run=keys.ShiftLeft&&r.st>1&&o.moving
- speed=(r.roll?510:r.low?85:run?228*(hot(0)?1.18:1):152)*(r.fast?1.4:1)*(perk(17)?1.3:1)*(r.swim&&!r.jump?.54:1)*(r.hp[5]&&r.hp[6]?1:.64)
+ stepMode=r.roll||r.jump?null:r.swim?'swim':r.low?'crouch':run?'sprint':'walk'
+ speed=(r.roll?510:r.low?85:run?228*(hot(0)?1.18:1):152)*(expandedWorld()?.64:1)*(r.fast?1.4:1)*(perk(17)?1.3:1)*(r.swim&&!r.jump?.54:1)*(r.hp[5]&&r.hp[6]?1:.64)
  r.st=clamp(r.st+dt*(run?-18:16),0,strength())
  if(r.roll&&!o.moving){x=r.face;l=1}
  }
  const px=o.x,py=o.y;walkSolid(o,x/Math.max(1,l)*speed*dt,y/Math.max(1,l)*speed*dt,!!r)
  o.moving=Math.hypot(o.x-px,o.y-py)>.02
+ trackFootstep(o,px,py,stepMode)
 }
 function tick(dt){
- if(menu||view==='main')return
+ const looting=view==='raid'&&menu==='Контейнер'
+ if((menu&&!looting)||view==='main')return
  move(dt);if(!r)return
+ if(looting&&!reachableBox(openBox())){menu='';s={};gain(0);drawUI();tell('Контейнер вне доступа')}
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
  for(let k of ['cd','flash','hit','roll','jump','cool','noise','fast','hide'])r[k]=Math.max(0,(r[k]||0)-dt)
@@ -289,7 +416,7 @@ function tick(dt){
  let n=Math.min(weapon().clip-r.mag[i],r.ammo[i]);r.mag[i]+=n;r.ammo[i]-=n;beep(432)
  if(perk(9))r.foes.forEach(e=>{if(dist(e,r)<180){e.stun=r.t+2;if(combo(5))strike(e,50,false)}})
  }
- if(fire||keys.KeyJ)shoot()
+ if(!looting&&(fire||keys.KeyJ))shoot()
  if(weapon().clip&&!r.mag[i]&&!r.cd&&p.auto!==false)reload()
  for(let e of r.foes){
  if(e.hp<=0)continue
@@ -299,11 +426,16 @@ function tick(dt){
  let d=dist(e,r),a=angle(e,r),boss=e.k>=4,melee=[0,3,4,6].includes(e.k)
  if(d<((r.low?123:hot(12)?198:262)*(sun()<0&&hot(13)?.65:1)+r.noise*275+(boss?100:0)))e.t=4
  if(boss&&e.phase<2&&e.hp<e.max*(.72-e.phase*.34)){e.phase++;spawn(e.x+75,e.y,0);spawn(e.x-60,e.y,1)}
- if(r.hide||e.t<0){if(boss)e.x+=dt*39*Math.cos(r.t*.4);continue}
+ const ex=e.x,ey=e.y
+ if(r.hide||e.t<0){if(boss){const x=e.x+dt*39*Math.cos(r.t*.4);if(!wallPenetration(x,e.y,0))e.x=x;trackFootstep(e,ex,ey,'walk',true)}continue}
  e.face=Math.cos(a)>0?1:-1
- let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)
- if(d>(melee?39:170)){e.x+=Math.cos(a)*speed*dt;e.y+=Math.sin(a)*speed*dt}
- if(e.cd<=0&&d<(melee?53:370)){
+ let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)
+ if(d>(melee?39:170)){
+  const dx=Math.cos(a)*speed*dt,dy=Math.sin(a)*speed*dt
+  if(!wallPenetration(e.x+dx,e.y+dy,0)){e.x+=dx;e.y+=dy}
+ }
+ trackFootstep(e,ex,ey,'walk',true)
+ if(e.cd<=0&&d<(melee?53:370)&&!wallBetween(e.x,e.y,r.x,r.y)){
  e.cd=(boss?1.45:melee?1.05:1.9)-e.phase*.17
  if(melee)damage(boss?23:10)
  if(!melee||boss){
@@ -313,7 +445,9 @@ function tick(dt){
  }
  }
  for(let b of r.shots){
+ const bx=b.x,by=b.y
  b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt
+ if(wallBetween(bx,by,b.x,b.y)){b.life=0;continue}
  if(b.enemy){if(dist(b,r)<21){damage(b.n*(hot(11)?0.65:1));b.life=0}continue}
  for(let e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&b.skip!==e.id){
  strike(e,b.n,true);if(b.type===2)e.burn=r.t+2;if(b.type===3||b.boost)blast(e,90,35)

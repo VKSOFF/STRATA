@@ -2,16 +2,52 @@
 let audio,music,timer,busy=false,failed=false,queue=Promise.resolve(),localOK=true
 const local=!!window.STRATA_MEDIA,url=n=>window.STRATA_MEDIA?.[n]||'/'+n
 function tell(msg){$('#toast').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',2400)}
+const audioDefaults={music:24,fx:100}
+const rawVolume=kind=>Number.isFinite(p[kind+'Volume'])?clamp(Math.round(p[kind+'Volume']),0,100):audioDefaults[kind]
+const volumePercent=kind=>p[kind]===false?0:rawVolume(kind)
+let fxBus,fxContext,mediaSource,musicGain
+function fxOutput(){
+ if(fxContext!==audio||!fxBus){
+  fxContext=audio
+  fxBus=audio.createGain()
+  fxBus.connect(audio.destination)
+ }
+ fxBus.gain.value=volumePercent('fx')/100
+ return fxBus
+}
+function applyAudio(allowPlay=false){
+ const v=volumePercent('music')/100
+ if(fxBus&&fxContext===audio)fxBus.gain.value=volumePercent('fx')/100
+ if(!music)return
+ if(musicGain){music.volume=1;musicGain.gain.value=v}else music.volume=v
+ if(!v){if(!music.paused)music.pause()}
+ else if(allowPlay&&music.paused)music.play().catch(()=>{})
+}
+function setVolume(kind,value){
+ if(!Object.hasOwn(audioDefaults,kind)||!Number.isFinite(value))return false
+ p[kind+'Volume']=clamp(Math.round(value),0,100);p[kind]=p[kind+'Volume']>0
+ applyAudio(true)
+ return true
+}
+function toggleVolume(kind){
+ p[kind]=volumePercent(kind)===0
+ if(p[kind]&&rawVolume(kind)===0)p[kind+'Volume']=audioDefaults[kind]
+ applyAudio(true)
+}
 function unlockAudio(){
  try{
   const Context=window.AudioContext||window.webkitAudioContext;
   if(!audio&&Context)audio=new Context();
   if(audio?.state==='suspended'||audio?.state==='interrupted')audio.resume().catch(()=>{});
+  if(audio&&music&&audio.createMediaElementSource&&!mediaSource){
+   const gain=audio.createGain(),source=audio.createMediaElementSource(music);
+   source.connect(gain);gain.connect(audio.destination);mediaSource=source;musicGain=gain;applyAudio();
+  }
  }catch{}
 }
 let shotNoise,shotVoices=0,lastHostileShot=-Infinity;
 function shotFX(enemy=false,distance=0,kind=1,suppressed=false){
- if(!p.fx||!audio||audio.state!=='running'||shotVoices>=8)return false;
+ if(!volumePercent('fx')||!audio||audio.state!=='running'||shotVoices>=8)return false;
  const now=audio.currentTime;
  if(enemy&&(distance>600||now-lastHostileShot<.045))return false;
  try{
@@ -34,16 +70,62 @@ function shotFX(enemy=false,distance=0,kind=1,suppressed=false){
   filter.type='lowpass';filter.frequency.value=suppressed?1300:kind>=5?4500:kind===3?2300:3300;
   gain.gain.setValueAtTime(level,now);
   gain.gain.exponentialRampToValueAtTime(.001,now+.13);
-  src.connect(filter);filter.connect(gain);gain.connect(audio.destination);
+  src.connect(filter);filter.connect(gain);gain.connect(fxOutput());
   src.start(now);src.stop(now+.16);shotVoices++;
   src.onended=()=>{shotVoices--;src.disconnect();filter.disconnect();gain.disconnect()};
   if(enemy)lastHostileShot=now;
   return true;
  }catch{return false}
 }
+// Distance-based, transient footfalls; keep cadence out of saved raid state.
+const footCadence=new WeakMap()
+let footNoise,footVoices=0,lastFoot=[-Infinity,-Infinity]
+function footFX(mode,enemy,dx=0,distance=0){
+ if(!volumePercent('fx')||!audio||audio.state!=='running'||footVoices>=(enemy?5:6)||distance>=430)return false
+ const now=audio.currentTime,channel=+enemy
+ if(now-lastFoot[channel]<(enemy?.07:.11))return false
+ try{
+  if(!footNoise||footNoise.sampleRate!==audio.sampleRate){
+   const rate=audio.sampleRate;footNoise=audio.createBuffer(1,Math.ceil(rate*.17),rate)
+   const buf=footNoise.getChannelData(0)
+   let low=0
+   for(let i=0;i<buf.length;i++){
+    const noise=Math.random()*2-1,t=i/rate
+    low=.83*low+.17*noise
+    buf[i]=(.58*low+.42*noise)*Math.min(1,t/.003)*Math.exp(-t*24)
+   }
+  }
+  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain()
+  const pan=enemy&&audio.createStereoPanner?audio.createStereoPanner():null
+  const wet=mode==='swim',quiet=mode==='crouch',run=mode==='sprint'
+  const gainAt=(wet?.32:quiet?.20:run?.48:.35)*(enemy?.83*(1-distance/430)**1.5:1)
+  src.buffer=footNoise;src.playbackRate.value=(wet?.83:1.04)+Math.random()*.23
+  filter.type=wet?'bandpass':'lowpass';filter.frequency.value=wet?1550:quiet?760:run?1450:1150
+  gain.gain.setValueAtTime(Math.max(.0005,gainAt),now)
+  gain.gain.exponentialRampToValueAtTime(.0001,now+.115)
+  src.connect(filter);filter.connect(gain)
+  if(pan){pan.pan.value=clamp(dx/330,-.85,.85);gain.connect(pan);pan.connect(fxOutput())}
+  else gain.connect(fxOutput())
+  src.onended=()=>{footVoices--;src.disconnect();filter.disconnect();gain.disconnect();pan?.disconnect()}
+  src.start(now);src.stop(now+.16);footVoices++;lastFoot[channel]=now
+  return true
+ }catch{return false}
+}
+function trackFootstep(o,x,y,mode,enemy=false){
+ if(!mode||!volumePercent('fx')||!audio||audio.state!=='running'||r?.dead){footCadence.delete(o);return}
+ const moved=Math.hypot(o.x-x,o.y-y)
+ const distance=enemy&&r?dist(o,r):0
+ if(distance>=430){footCadence.delete(o);return}
+ if(moved<.02)return
+ const stride=(enemy?(o.k>=4?42:28):mode==='sprint'?59:mode==='crouch'?39:mode==='swim'?37:49)*(expandedWorld()?(enemy?.84:.64):1)
+ const prev=footCadence.get(o)
+ const phase=(prev?.mode===mode?prev.phase:.66)+moved/stride
+ footCadence.set(o,{mode,phase:phase%1})
+ if(phase>=1)footFX(mode,enemy,enemy?o.x-r.x:0,distance)
+}
 function beep(f,t=.1){
- if(!audio||audio.state!=='running'||!p.fx)return
- let o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.4,audio.currentTime+t);g.gain.value=.14;g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+t);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+t)
+ if(!audio||audio.state!=='running'||!volumePercent('fx'))return
+ let o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.4,audio.currentTime+t);g.gain.value=.14;g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+t);o.connect(g);g.connect(fxOutput());o.start();o.stop(audio.currentTime+t)
 }
 const statusText=()=>failed?'Синхронизация прервана. Обнови страницу':online?'Облако · STRATA':localOK?'Сохранение на устройстве':'Сохранение отключено браузером'
 class ConnectionError extends Error {
@@ -113,7 +195,7 @@ function save(trade){
  let res=await fetch('/api/orbit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"rev":'+rev+',"body":'+body+',"trade":'+JSON.stringify(trade||null)+'}',keepalive:new TextEncoder().encode(body).length<60000})
  if(res.status===409&&trade){tell('Лот недоступен или недостаточно средств');return}
  if(!res.ok)throw Error()
- let v=await res.json();rev=v.rev;if(v.body){p=v.body;migrateSuitState(p)}
+ let v=await res.json();rev=v.rev;if(v.body){p=v.body;migrateSuitState(p);applyAudio()}
  }catch{failed=true;tell(statusText())}
  })
  return queue
@@ -146,6 +228,8 @@ function watchForUpdate(){
 function inputs(){
  window.addEventListener('keydown',e=>{
  unlockAudio();let k=e.code
+ if(e.target?.matches?.('[data-volume]')&&k!=='Escape')return
+ if(menu==='Настройки'&&k==='Tab')return
  if(['Tab','Space','Escape'].includes(k))e.preventDefault()
  keys[k]=true;if(e.repeat)return
  if(k==='Escape'||k==='Tab'){
@@ -160,6 +244,19 @@ function inputs(){
  })
  window.addEventListener('keyup',e=>keys[e.code]=false)
  $('#ui').addEventListener('click',e=>{let a=e.target.closest('button')?.dataset.a;if(a)click(a)})
+ function audioSlider(e){
+  const input=e.target,kind=input.dataset?.volume
+  if(menu!=='Настройки'||!kind||!setVolume(kind,Number(input.value)))return
+  const label=input.parentElement.querySelector('output')
+  if(label)label.value=volumePercent(kind)+'%'
+  if(e.type==='change')save()
+ }
+ $('#ui').addEventListener('input',audioSlider)
+ $('#ui').addEventListener('change',audioSlider)
+ $('#ui').addEventListener('dblclick',e=>{
+  const command=e.target.closest('button')?.dataset.a
+  if(menu==='Контейнер'&&command?.startsWith('inspect:box:'))click('take-box:item:'+command.split(':')[2])
+ })
  let padPointer=null,firePointer=null,crouchPointer=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
  function pointer(e){
@@ -214,7 +311,7 @@ function showConnectError(error){
 async function start(){
  $('#root').innerHTML='<div id="wall"></div><canvas></canvas><div id="ui"></div><div id="toast">STRATA　 /　 Связь с кораблём…</div>'
  cv=$('canvas');c=cv.getContext('2d',{willReadFrequently:true})
- music=new Audio(url('strata.mp3'));music.loop=true;music.volume=.24
+ music=new Audio(url('strata.mp3'));music.loop=true;music.volume=0
  const begin=()=>connectSave(()=>$('#toast').textContent='Переподключаемся к серверу сохранений…')
  const connection=local?null:begin().then(data=>({data}),error=>({error}))
  await Promise.all(['actors','atlas','cabin','dawn','floor','steel'].map(async n=>{let img=new Image();img.src=url(n+'.webp');await img.decode();media[n]=img}))
@@ -230,7 +327,7 @@ async function start(){
   if(data){rev=data.rev;p=data.body}
   online=true
  }
- migrateSuitState(p);recoverTalentPoints();ensureContracts();
+ migrateSuitState(p);recoverTalentPoints();ensureContracts();applyAudio()
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
  inputs();drawUI();if(local||rev===0)save();watchForUpdate();if(online)void sync(true)
@@ -238,7 +335,7 @@ async function start(){
  function frame(t){
  let delta=Math.min(.75,(t-last)/1000);last=t
  while(delta>0){let a=Math.min(1/60,delta);tick(a);delta-=a}
- if(r&&view==='raid'&&!menu&&t-ts>10000){save();ts=t}
+ if(r&&view==='raid'&&(!menu||menu==='Контейнер')&&t-ts>10000){save();ts=t}
  if(menu==='Контракты'&&t-contractTick>=1000){refreshContractPanel();contractTick=t}
  paint(t/1000);requestAnimationFrame(frame)
  }

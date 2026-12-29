@@ -17,6 +17,9 @@ function sheet(source){
 }
 const mint='#61ffcb',gold='#ffbb43',red='#ff585d',white='#fffcf0',ink='#090b22d9'
 const WORLD_ZOOM=.87
+const groundTilt=()=>expandedWorld()?.79:1
+const aimHeight=()=>expandedWorld()?18:23
+const mapMeters=d=>Math.round(d/(expandedWorld()?4.8:10))
 let media={},actor,atlas,cv,c,w,h,cx,cy
 function rect(x,y,l,b,col){c.fillStyle=col;c.fillRect(x,y,l,b)}
 function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)}
@@ -33,15 +36,103 @@ function sprite(img,x,y,l,face=1,j=0){
  c.drawImage(img,-l/2,-b-j,l,b);c.restore()
 }
 function playerWidth(i,ship){
- const img=actor[i],standing=ship?46:53
+ const img=actor[i],standing=ship?46:expandedWorld()?40:53
  const height=i<=3||i===7?standing:standing*img.height/actor[0].height
  return height*img.width/img.height
 }
-// Match the existing river footprint; deep water occupies its central 110 world pixels.
+const riverX=y=>expandedWorld()?2400+230*Math.sin(y*.0025)+82*Math.sin(y*.0058):1520+155*Math.sin(y*.005)
+const riverWidth=()=>expandedWorld()?108:85
+const bridges=[1560,3180]
+function bridgeAt(x,y,zone){
+ return expandedWorld()&&zone<6&&bridges.some(v=>Math.abs(y-v)<50&&Math.abs(x-riverX(v))<154)
+}
 function riverDepth(x,y,zone){
- if(zone>=6)return 0;
- const d=Math.abs(x-(1520+155*Math.sin(y*.005)));
- return d<55?2:d<85?1:0;
+ if(zone>=6||bridgeAt(x,y,zone))return 0;
+ const d=Math.abs(x-riverX(y)),bank=riverWidth();
+ return d<bank*.647?2:d<bank?1:0;
+}
+function polygon(points,color){
+ c.fillStyle=color;c.beginPath();c.moveTo(points[0][0],points[0][1])
+ for(let i=1;i<points.length;i++)c.lineTo(points[i][0],points[i][1])
+ c.closePath();c.fill()
+}
+const landColors=[
+ ['#223c43','#29444b','#354e53','#4e6665'],['#453b47','#55464e','#655055','#79635e'],
+ ['#2b4539','#334c41','#3b5a4a','#526d53'],['#584242','#644e47','#765b4c','#967059'],
+ ['#343c55','#404664','#494e70','#5f5e81'],['#294454','#355566','#426879','#59808f']
+]
+function drawRelief(a){
+ const palette=landColors[a.kind]
+ function ring(k,offset){
+  return range(18).map(i=>{const t=i*Math.PI/9,d=(.91+.1*Math.sin(i*2.7+a.phase)+.06*Math.sin(i*1.1))*k
+   return [Math.round(a.x+Math.cos(t)*a.rx*d),Math.round(a.y+offset+Math.sin(t)*a.ry*d)]})
+ }
+ polygon(ring(1.05,26),'#171b3290')
+ for(let i=0;i<4;i++)polygon(ring(1-i*.173,21-i*14),palette[i])
+}
+const houseColors=[
+ ['#8c6558','#714f4c','#be8970','#4e393b','#ddab7b'],
+ ['#65747a','#445665','#8da1a1','#303c49','#a7bcbc'],
+ ['#596750','#454c3f','#899174','#374034','#b9ac7a'],
+ ['#697087','#444a68','#9699ac','#343b52','#b4cbe0']
+]
+function buildingFloor(b){
+ const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h
+ rect(left-13,top+9,w+24,h+16,'#080c1a70')
+ rect(left,top,w,h,'#343747')
+ for(let i=0;i<Math.floor(h/18);i++){
+  rect(left+8,top+4+i*18,w-16,16,i%2?'#484856':'#55515d')
+  for(let j=left+26+(i%2)*18;j<left+w-10;j+=35)rect(j,top+5+i*18,1,14,'#323646')
+ }
+ rect(x-35,front-32,70,42,'#4e4b54');rect(x-34,front+4,68,6,accent)
+ for(const edge of [left,left+w-10])rect(edge,top,10,h,dim)
+ rect(left,top,w,12,dark);rect(left,top,w,5,light)
+ if(insideBuilding(r.x,r.y,b,4)){
+  rect(left+10,top+10,w-20,4,wall)
+  rect(left+21,top+14,41,20,'#252d45');rect(left+22,top+13,38,5,light)
+  rect(left+w-52,top+13,31,16,'#37344a');rect(left+w-51,top+12,29,4,accent)
+ }
+}
+function buildingRoof(b){
+ const {x,y,w,h,variant}=b,[wall,dim,light,dark,accent]=houseColors[variant],left=x-w/2,top=y-h/2,front=top+h;
+ const inside=insideBuilding(r.x,r.y,b,5)
+ if(inside){
+  c.globalAlpha=.52
+  rect(left,front-12,w/2-36,10,dark);rect(x+36,front-12,w/2-36,10,dark)
+  rect(left,front-14,w/2-36,3,light);rect(x+36,front-14,w/2-36,3,light)
+  c.globalAlpha=1
+  return
+ }
+ const e=15,ridge=top+h*.36-56,edge=front-52,rear=top-46;
+ // Pitched corrugated roof with eaves, gutters, foundation, open black doorway and warm sill.
+ rect(left,edge,w,52,wall)
+ rect(left,front-10,w,10,dark)
+ rect(x-35,front-46,70,46,dark);rect(x-28,front-42,56,40,'#151c2d')
+ rect(x-36,front-48,6,48,light);rect(x+30,front-48,6,48,light)
+ rect(x-35,front-2,70,4,accent)
+ for(const wx of [left+24,left+w-69]){
+  rect(wx,front-38,43,20,dark);rect(wx+3,front-35,37,14,'#29506a')
+  rect(wx+7,front-34,23,4,'#a1a48f');rect(wx+21,front-36,3,19,dim)
+ }
+ polygon([[left-e,rear],[left+w+e,rear],[left+w+e,ridge],[left-e,ridge]],light);
+ polygon([[left-e,ridge],[left+w+e,ridge],[left+w+e,edge],[left-e,edge]],dim);
+ for(let xx=left-e+7;xx<left+w+e;xx+=13){
+  rect(xx,rear+2,2,ridge-rear-1,wall);
+  rect(xx,ridge+2,2,edge-ridge-1,dark);
+ }
+ rect(left-e,ridge-2,w+e*2,4,light);rect(left-e,edge-1,w+e*2,7,dark)
+ rect(left-e,edge,w+e*2,2,light)
+ label(['СКЛАД','ПОСТ','ГАРАЖ','РЕМБЛОК'][variant],x,edge-8,accent,12,'center')
+}
+function drawBridge(y){
+ const x=riverX(y)
+ rect(x-165,y-49,330,105,'#182940')
+ rect(x-160,y-43,320,91,'#59615d')
+ for(let xx=x-157;xx<x+158;xx+=14){rect(xx,y-42,12,89,'#7c7568');rect(xx,y-35,2,74,'#9b9180')}
+ for(const dy of [-52,49]){
+  rect(x-164,y+dy,328,4,'#afb09d')
+  for(let xx=x-158;xx<x+158;xx+=32)rect(xx,y+dy-5,6,10,'#505054')
+ }
 }
 function waterRipples(x,y,width,t,phase=0){
  const pulse=Math.sin(t*5+phase),span=width*.46;
@@ -84,9 +175,10 @@ function waterContainer(img,x,y,width,t,depth){
  c.drawImage(img,0,0,img.width,sourceH,-width/2,-height,width,height);
  c.restore();waterRipples(x,y,width,t,x);
 }
-function player(o,t){
+function player(o,t,anchored=false){
  const depth=view==='raid'?riverDepth(o.x,o.y,r.z):0;
  let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:o.g?.gun!=null?0:7;
+ if(anchored)o={...o,x:0,y:0};
  if(o.hide)c.globalAlpha=.6;
  if(depth&&!o.jump)swimmingPlayer(o,t,depth);
  else if(i===4&&o.moving)crouchWalk(o,t);
@@ -99,7 +191,8 @@ function mapHUD(){
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  function dot(o,d,col,str){let u=a*o.x/W,v=b*o.y/H;circle(u,v,d,col,true);if(str&&big)label(str,u,v-10,col,11,'center')}
- if(r.z<6)for(let y=0;y<H;y+=15)dot({x:1520+155*Math.sin(y*.005),y},a*.027,'#44789b')
+ if(r.z<6)for(let y=0;y<H;y+=20)dot({x:riverX(y),y},a*riverWidth()/W,'#44789b')
+ for(const a of buildings)dot(a,big?4:2.5,'#e6bb86',a.variant===0?'Склад':null)
  for(let o of r.boxes)if(!o.taken&&(perk(13)||dist(o,r)<(hot(20)?800:360)))dot(o,1.8,o.k===5?gold:'#c3d6ff')
  for(let e of r.foes)if(dist(r,e)<(hot(20)?480:244)||e.k>=4)dot(e,e.k>=4?4:2,red)
  dot(home,4,mint,'Взлёт');dot(secret,4,'#bc93ff','Шлюз');if(!r.log)dot(signal,4,gold,'Сигнал')
@@ -111,33 +204,44 @@ function paint(t){
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
- const visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM
- cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM);c.translate(-cx,-cy)
+ const tilt=groundTilt(),visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM/tilt
+ cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM*tilt);c.translate(-cx,-cy)
  for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
  rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
- if(r.z<6)for(let y=cy;y<cy+visibleH;y+=4){let x=1520+155*Math.sin(y*.005);rect(x-89,y,178,4,'#afe0da99');rect(x-84,y,168,4,'#3b7192eb');rect(x-55,y,110,4,'#234b8cdb');rect(x+64*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
- for(let a of [home,secret]){circle(a.x,a.y,a===home?115:105,mint);sprite(atlas[a===home?8:10],a.x,a.y+10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',a.x,a.y-128,mint,12,'center')}
- let rows=[...scene,...r.boxes.filter(a=>!a.taken||a.items),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+170&&Math.abs(a.y-r.y)<visibleH/2+230).sort((a,b)=>a.y-b.y)
- for(let a of rows){
- let {x,y,k}=a
- if(a===r){player(a,r.t);continue}
- if(a.hp!=null){
- let boss=k>=4,l=boss?101:50
- if(a.flash>0)c.globalAlpha=.6
- sprite(actor[8+k],x,y,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
- c.globalAlpha=1;bar(x-l/2,y-l-12,l,a.hp/a.max,red)
- if(boss||a.tag)label(a.tag||names[k],x,y-l-17,gold,12,'center')
- }else if(a.w){
- if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
- sprite(atlas[k],x,y,a.w);c.globalAlpha=1
- }else{
- const depth=k===15?0:riverDepth(x,y,r.z);
- if(depth)waterContainer(atlas[k],x,y,45,t,depth);
- else sprite(atlas[k],x,y,k===15?82:45);
- if(!a.taken)label('◆',x,y-(k===15?90:depth?21:48)+Math.sin(t*4)*3,k===15?gold:colors[rank(a.i)],13,'center')
+ for(const a of relief)if(Math.abs(a.x-r.x)<visibleW/2+a.rx&&Math.abs(a.y-r.y)<visibleH/2+a.ry+30)drawRelief(a)
+ if(r.z<6)for(let y=Math.floor(cy/4)*4;y<cy+visibleH;y+=4){const x=riverX(y),bank=riverWidth();rect(x-bank-5,y,bank*2+10,4,'#afe0da99');rect(x-bank,y,bank*2,4,'#3b7192eb');rect(x-bank*.647,y,bank*1.294,4,'#234b8cdb');rect(x+bank*.76*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
+ if(expandedWorld()&&r.z<6)for(const y of bridges)if(Math.abs(y-r.y)<visibleH/2+70)drawBridge(y)
+ const visibleBuilding=buildings.filter(a=>Math.abs(a.x-r.x)<visibleW/2+a.w/2+25&&Math.abs(a.y-r.y)<visibleH/2+a.h/2+130)
+ for(const b of visibleBuilding)buildingFloor(b)
+ const upright=(x,y,draw)=>{c.save();c.translate(x,y);c.scale(1,1/tilt);draw();c.restore()}
+ for(let a of [home,secret]){
+  circle(a.x,a.y,a===home?115:105,mint);
+  upright(a.x,a.y,()=>{sprite(atlas[a===home?8:10],0,10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',0,-128,mint,12,'center')})
  }
+ let rows=[...scene,...visibleBuilding,...r.boxes.filter(a=>!a.taken||a.items),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+230&&Math.abs(a.y-r.y)<visibleH/2+295).sort((a,b)=>(a.h?a.y+a.h/2:a.y)-(b.h?b.y+b.h/2:b.y))
+ for(const a of rows){
+  const {x,y,k}=a
+  if(a.h){buildingRoof(a);continue}
+  upright(x,y,()=>{
+   if(a===r){player(a,r.t,true);return}
+   if(a.hp!=null){
+    const boss=k>=4,l=boss?101:expandedWorld()?42:50
+    if(a.flash>0)c.globalAlpha=.6
+    sprite(actor[8+k],0,0,l,-a.face,k===1?10+Math.sin(t*4)*6:Math.abs(3*Math.sin(t*7)))
+    c.globalAlpha=1;bar(-l/2,-l-12,l,a.hp/a.max,red)
+    if(boss||a.tag)label(a.tag||names[k],0,-l-17,gold,12,'center')
+   }else if(a.w){
+    if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
+    sprite(atlas[k],0,0,a.w);c.globalAlpha=1
+   }else{
+    const depth=k===15?0:riverDepth(x,y,r.z),size=k===15?82:expandedWorld()?54:45;
+    if(depth)waterContainer(atlas[k],0,0,size,t+x*.004+y*.006,depth);
+    else sprite(atlas[k],0,0,size);
+    if(!a.taken)label('◆',0,-(k===15?90:depth?21:size+3)+Math.sin(t*4)*3,k===15?gold:colors[rank(a.i)],13,'center')
+   }
+  })
  }
- for(let a of r.shots){c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-24);c.lineTo(a.x-a.vx*.023,a.y-24-a.vy*.023);c.stroke()}
+ for(let a of r.shots){const z=aimHeight()/tilt;c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-z);c.lineTo(a.x-a.vx*.023,a.y-z-a.vy*.023);c.stroke()}
  for(let a of fx)if(a.rad)circle(a.x,a.y,a.rad*(1-a.life/.28),'#ffb43288',true);else label(a.text,a.x,a.y+a.life*60-43,gold)
  let night=clamp(.24-.45*sun(),0,.52)
  if(night){
@@ -151,8 +255,8 @@ function paint(t){
  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
  rect(x-120,12,240,40,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
- label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+Math.round(dist(r,signal)/10)+' м   ·   ▲ Взлёт   '+Math.round(dist(r,home)/10)+' м'),x,45,r.log?mint:gold,11,'center')
- let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-23*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM,5,white)
+ label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
+ let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'∞')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')

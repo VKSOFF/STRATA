@@ -49,11 +49,11 @@ console.log('PASS talent unlock, activation, energy, level points, save, and def
 // Aim and shooting sound regressions with browser event/audio mocks.
 p=fresh();view='raid';menu='';launch(1);r.foes=[];
 const listeners={};window.addEventListener=(event,callback)=>{listeners[event]=callback};
-mock.addEventListener=()=>{};
+const uiEvents={},uiListeners=uiEvents;mock.addEventListener=(event,callback)=>{uiEvents[event]=callback};
 cv={width:820,height:410,getBoundingClientRect:()=>({left:20,top:40,width:1640,height:820}),closest:()=>null,dataset:{}};
 inputs();
 const event=(x,y,extra={})=>({target:cv,pointerType:'mouse',pointerId:1,button:-1,buttons:0,clientX:x,clientY:y,...extra});
-const mx=20+820,my=40+410-46*WORLD_ZOOM;
+const mx=20+820,my=40+410-2*aimHeight()*WORLD_ZOOM;
 listeners.pointermove(event(mx+100,my));assert.equal(mouse.on,true);assert.ok(Math.abs(aim())<1e-8);assert.equal(fire,false);
 listeners.pointerdown(event(mx+100,my,{button:2,buttons:2}));assert.equal(fire,false);
 listeners.pointerdown(event(mx+100,my,{button:0,buttons:1}));assert.equal(fire,true);
@@ -89,11 +89,63 @@ ended.splice(0).forEach(n=>n.onended());
 spawn(r.x+150,r.y,1);r.foes[0].cd=0;r.foes[0].t=4;audio.currentTime=1;
 tick(1/60);assert.ok(r.shots.some(s=>s.enemy));assert.equal(starts,10);
 console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute, resume, voice cap and weapon/hostile triggers');
+// Footfalls are made by actual displacement, not held movement keys.
+{
+ const flush=()=>ended.splice(0).forEach(n=>n.onended())
+ flush();keys={};fire=false;stick={};r.foes=[];r.shots=[];r.x=460;r.y=1080;
+ r.g.gun=0;r.mag[0]=6;r.ammo[0]=6;r.wait=0;r.roll=0;r.jump=0
+ const dt=1/60;
+ const frames=(n,fn=tick)=>{for(let i=0;i<n;i++){audio.currentTime+=dt;fn(dt);flush()}}
+ let before=starts;frames(30);assert.equal(starts,before)
+ keys.KeyD=true;frames(28);assert.ok(starts>before,'pilot step while walking')
+ keys={};before=starts;frames(30);assert.equal(starts,before)
+ p.fx=false;keys.KeyA=true;frames(28);assert.equal(starts,before,'muted pilot step')
+ p.fx=true;keys={};r.x=460;r.y=1080;
+ spawn(r.x+250,r.y,0);r.foes[0].t=4;r.foes[0].cd=100;
+ const ranged=[];
+ audio.createStereoPanner=()=>({...audioNode(),pan:{set value(x){ranged.push(x)}}})
+ frames(28);assert.ok(starts>before,'enemy footfall when approaching');assert.ok(ranged.some(x=>x>0),'right-side attenuation panner')
+ const moving=r.foes[0];r.foes=[];r.dead=true;before=starts
+ trackFootstep(moving,moving.x-60,moving.y,'walk',true);assert.equal(starts,before);r.dead=false
+ audio.currentTime=20;lastFoot=[-Infinity,-Infinity]
+ for(let i=0;i<5;i++){audio.currentTime+=.1;assert.equal(footFX('walk',true,1,90),true)}
+ audio.currentTime+=.1;assert.equal(footFX('walk',true,1,90),false)
+ assert.equal(footFX('swim',false),true);audio.currentTime+=.15
+ assert.equal(footFX('sprint',false),false)
+ flush();assert.equal(footVoices,0)
+ console.log('PASS pilot and enemy footfall movement triggers, stationary and mute checks, directional audio, voice cap')
+}
+// Verify actual slider events, saved value, and independent audio buses.
+{
+ const oldMusic=music;
+ let savedCount=0,stored,played=0,paused=0,oscillations=0;
+ const oldStorage=global.localStorage.setItem;
+ global.localStorage.setItem=(_,value)=>{savedCount++;stored=JSON.parse(value)}
+ music={paused:true,volume:0,play(){played++;this.paused=false;return Promise.resolve()},pause(){paused++;this.paused=true}}
+ audio.createOscillator=()=>({...audioNode(),frequency:{exponentialRampToValueAtTime(){}},start(){oscillations++},stop(){}})
+ p=fresh();p.music=false;p.fx=false;menu='Настройки';
+ assert.match(panel(),/data-volume="music" aria-label="Музыка"/)
+ assert.equal(volumePercent('music'),0);assert.equal(volumePercent('fx'),0);
+ assert.equal(shotFX(false),false);assert.equal(footFX('walk',false),false);beep(220);assert.equal(oscillations,0)
+ const out={},input={dataset:{volume:'music'},value:'37',parentElement:{querySelector:()=>out}};
+ const markup=mock.innerHTML;
+ uiEvents.input({target:input,type:'input'});assert.equal(played,1);assert.equal(music.volume,.37);assert.equal(out.value,'37%');assert.equal(volumePercent('fx'),0)
+ assert.equal(savedCount,0);assert.equal(mock.innerHTML,markup)
+ uiEvents.change({target:input,type:'change'});assert.equal(savedCount,1);assert.equal(stored.musicVolume,37)
+ input.dataset.volume='fx';input.value='42'
+ uiEvents.input({target:input,type:'input'});assert.equal(fxBus.gain.value,.42);assert.equal(music.volume,.37);beep(220);assert.equal(oscillations,1)
+ uiEvents.change({target:input,type:'change'});assert.equal(stored.fxVolume,42)
+ input.value='0';uiEvents.input({target:input,type:'input'});assert.equal(fxBus.gain.value,0);beep(220);assert.equal(oscillations,1)
+ input.dataset.volume='music';uiEvents.input({target:input,type:'input'});assert.equal(paused,1);assert.equal(music.volume,0)
+ toggleVolume('music');assert.equal(music.volume,.24);
+ music=oldMusic;global.localStorage.setItem=oldStorage;
+ console.log('PASS persisted independent audio sliders, immediate playback/gain, mute and no redraw while dragging')
+}
 console.log('PASS 250 items, menus, loss, safe, 10 story sectors, all 45 weapons')
 
 // Character frames have equal standing height while walking and running.
 actor=[{width:50,height:80},{width:80,height:70},{width:60,height:76},{width:85,height:68},{width:78,height:55},{width:90,height:50},{width:70,height:60},{width:46,height:81}]
-for(const ship of [true,false])for(const i of [0,1,2,3,7])assert.ok(Math.abs(playerWidth(i,ship)*actor[i].height/actor[i].width-(ship?46:53))<1e-8)
+for(const ship of [true,false])for(const i of [0,1,2,3,7])assert.ok(Math.abs(playerWidth(i,ship)*actor[i].height/actor[i].width-(ship?46:40))<1e-8)
 assert.equal(WORLD_ZOOM,.87)
 for(const kind of [0,1,2,9,10,11,12,13,14]){
  scene=[{x:500,y:500,w:120,k:kind}]
@@ -122,9 +174,32 @@ for(let z=0;z<10;z++){
  }
  for(const a of [home,secret,signal,...r.boxes]){assert.equal(worldPenetration(a.x,a.y),0);assert.equal(cells[idx(a.x,a.y)],2,'Unreachable sector '+z)}
 }
+// Bigger world, walk-in interiors, finite loot and unchanged old saves.
+p=fresh();p.zone=0;launch(1);
+assert.equal(r.world,2);assert.equal(W,4800);assert.equal(H,4800);
+assert.equal(mapMeters(W),1000);assert.ok(groundTilt()<1);
+assert.equal(buildings.length,5);assert.equal(r.boxes.length,27);
+assert.ok(r.boxes.length<30);assert.ok(relief.length>=12);
+const hut=buildings[0],hinge=hut.y+hut.h/2,roomLoot=r.boxes.find(a=>insideBuilding(a.x,a.y,hut));
+assert.ok(roomLoot&&Object.keys(roomLoot.items).length);
+let enter={x:hut.x,y:hinge+46};walkSolid(enter,0,-122,true);assert.ok(insideBuilding(enter.x,enter.y,hut));
+let blocked={x:hut.x+65,y:hinge+46};walkSolid(blocked,0,-122,true);assert.ok(!insideBuilding(blocked.x,blocked.y,hut));
+assert.equal(wallBetween(hut.x,hinge+36,hut.x,hinge-36),false);
+assert.equal(wallBetween(hut.x+65,hinge+36,hut.x+65,hinge-36),true);
+assert.equal(riverDepth(riverX(bridges[0]),bridges[0],0),0);
+assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
+const legacy=JSON.parse(JSON.stringify(r));delete legacy.world;
+legacy.x=570;legacy.y=1100;legacy.boxes=[{x:526,y:1100,k:4,i:157,items:{157:2},native:{157:1}},{x:2350,y:1480,k:15,i:236,taken:false}];
+const beforeLegacy=JSON.stringify(legacy);r=legacy;terrain();
+assert.equal(JSON.stringify(r),beforeLegacy);assert.equal(W,3050);assert.equal(H,2150);assert.equal(buildings.length,0);
+assert.deepEqual(signal,{x:2350,y:1480});assert.deepEqual(secret,{x:2790,y:430});
+assert.equal(groundTilt(),1);assert.equal(nearby(),legacy.boxes[0]);
+console.log('PASS expanded world, indoor loot accessible through doors, walls occlude fire, bridge, bounded crate count, and untouched legacy raid');
+
 console.log('PASS stable player height, camera, cabin & world collision, four sides, roll tunnelling, slide and every sector objective/loot reachable');
 
 // River visual depth, standing/rocking containers, crouched gait and swimming.
+delete r.world;terrain();assert.equal(W,3050);assert.equal(H,2150);
 const ry=1100,rx=1520+155*Math.sin(ry*.005);
 assert.equal(riverDepth(rx,ry,0),2);assert.equal(riverDepth(rx+55,ry,0),1);
 assert.equal(riverDepth(rx+84,ry,5),1);assert.equal(riverDepth(rx+86,ry,0),0);
@@ -160,6 +235,39 @@ const old={i:157,k:4};assert.deepEqual(boxItems(old),{157:1});assert.deepEqual(b
 assert.ok(item(97).includes('title='))
 p=fresh();r=null;view='ship';menu='Склад';s={id:0};p.stock[0]=1;let metal=p.stock[157];click('salvage');assert.equal(p.stock[0],undefined);assert.equal(p.stock[157],metal+1)
 console.log('PASS loot 1–6, rarity, exact capacity error, two-way transfers, persistent containers, no XP farming, real salvage and detail tooltip')
+
+// Container controls use delegated click/double click and keep the raid alive.
+p=fresh();r=null;menu='';launch(1);r.foes=[];r.med=2;r.revive=0;r.next=99;r.x=526;r.y=1100;
+r.g.bag=activeItems.find(i=>i.k==='bag'&&i.slot==='bag'&&i.q===2).id
+r.bag={1:1,142:1,143:1,157:1,172:1};
+r.boxes=[{x:r.x,y:r.y,k:4,items:{121:3,123:2,140:1,141:1},native:{121:3,123:2,140:1,141:1}}]
+interact();let lootHtml=containerPanel()
+assert.ok(lootHtml.includes('Рюкзак <small>5/20 слотов'));
+assert.equal((lootHtml.match(/loot-slot-empty/g)||[]).length,15);
+assert.ok(lootHtml.indexOf('Взять всё')<lootHtml.indexOf('loot-bag-list'));
+const lootEvent=command=>({target:{closest:()=>({dataset:{a:command}})}});
+uiListeners.click(lootEvent('inspect:box:121'));uiListeners.click(lootEvent('inspect:box:123'));
+assert.deepEqual(s.selected,[121,123]);
+uiListeners.click(lootEvent('take-box:selected'));
+assert.equal(r.med,3);assert.equal(r.revive,1);assert.deepEqual(r.healingItems,{121:1,123:1});
+assert.equal(r.bag[121],2);assert.equal(r.bag[123],1);assert.equal(r.boxes[0].items[140],1);
+uiListeners.dblclick(lootEvent('inspect:box:140'));assert.equal(r.bag[140],1);assert.equal(r.boxes[0].items[140],undefined);
+uiListeners.click(lootEvent('take-box:all'));assert.equal(r.bag[141],1);assert.deepEqual(r.boxes[0].items,{});
+const time=r.t,shots=r.num;fire=true;keys.KeyJ=true;
+spawn(r.x+110,r.y,1);r.foes.at(-1).cd=0;r.foes.at(-1).t=4;tick(1/60);
+assert.ok(r.t>time);assert.ok(r.shots.some(s=>s.enemy));assert.equal(r.num,shots);assert.equal(menu,'Контейнер')
+r.x+=90;tick(1/60);assert.equal(menu,'');
+const oldMed=p.stock[121]||0,oldRevive=p.stock[123]||0;end(true,'test');assert.equal(p.stock[121],oldMed+3);assert.equal(p.stock[123],oldRevive+2);
+
+// Full pack still accepts medicine to its separate reserve; blocked stacks stay in the box.
+p=fresh();r=null;menu='';launch(0);r.foes=[];r.x=526;r.y=1100;
+r.bag={142:1,143:1,157:1,172:1};r.boxes=[{x:r.x,y:r.y,k:4,items:{121:4,146:1},native:{121:4,146:1}}];
+interact();click('take-box:all');assert.equal(r.med,3);assert.equal(r.bag[121],undefined);
+assert.deepEqual(r.boxes[0].items,{121:1,146:1});assert.equal(r.loot,3);
+assert.equal(menu,'Контейнер');assert.match(s.notice,/Осталось: 2/)
+click('close');assert.equal(menu,'Резонанс');click('mod:'+r.options[0]);
+console.log('PASS visible empty slots and quick controls, selection/double-click/take all, medicine overflow, live enemies and deferred resonance')
+
 // Repeatable contracts: real cooldowns, no double claim, no calendar reset or banking.
 let ct=Date.UTC(2026,11,29,23,59,50),realNow=Date.now;Date.now=()=>ct;
 p=fresh();r=null;view='ship';click('open:Контракты');assert.ok(panel().includes('В процессе'));
