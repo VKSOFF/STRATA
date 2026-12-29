@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.1","build":"3cc5425bfb07780c2592"};
+window.STRATA_BUILD={"version":"0.9.2","build":"d0cae40848c24d70b628"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -625,6 +625,34 @@ let p=fresh(),r=null,view='main',menu='',s={},net={lots:[],top:[]},rev=0,online=
 function inc(a,i,n=1){a[i]=(a[i]||0)+n;if(a[i]<=0)delete a[i]}
 function receive(i,n=1){inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
 const hot=i=>p.hot.includes(i),perk=i=>r.mods.includes(i),combo=i=>perk(combos[i][0])&&perk(combos[i][1]),rank=i=>D[i]?.q??-1,charge=i=>[1,2,3,2][i%4],power=()=>4+Math.floor(p.level/5)+Math.min(3,p.cycle),used=()=>p.hot.reduce((v,i)=>v+charge(i),0)
+// Each pilot starts with two learned talents and one spending point. Every level adds a point.
+function recoverTalentPoints(){
+ const known=p.known;
+ if(!Number.isSafeInteger(p.level)||p.level<1||!Number.isSafeInteger(p.points)||p.points<0||
+ !Array.isArray(known)||new Set(known).size!==known.length||!known.includes(0)||!known.includes(4)||
+ known.some(i=>!Number.isInteger(i)||i<0||i>=skills.length))return false;
+ const remaining=Math.max(0,p.level-(known.length-2));
+ if(p.points>=remaining)return false;
+ p.points=remaining;return true;
+}
+function addPilotXP(xp){
+ const old=p.level;
+ p.xp+=xp;while(p.xp>=p.level*100){p.xp-=p.level*100;p.level++;p.points++}
+ return p.level-old;
+}
+function changeTalent(i){
+ if(!Number.isInteger(i)||i<0||i>=skills.length)return 'Неизвестный талант';
+ if(!p.known.includes(i)){
+  if(p.points<1)return 'Нет очков изучения. До следующего очка '+Math.max(0,p.level*100-p.xp)+' опыта.';
+  p.points--;p.known.push(i);
+  if(used()+charge(i)<=power()){p.hot.push(i);return 'Талант изучен и включён';}
+  return 'Талант изучен. Для включения требуется ещё '+(used()+charge(i)-power())+' энергии.';
+ }
+ if(hot(i)){p.hot=p.hot.filter(a=>a!==i);return 'Талант выключен. Энергия освобождена.'}
+ if(used()+charge(i)>power())return 'Не хватает '+(used()+charge(i)-power())+' энергии. Выключи другой талант.';
+ p.hot.push(i);return 'Талант включён';
+}
+
 const cap=g=>[4,10,15,20,25,30][rank(g.bag)+1]+(r&&perk(14)?5:0),kg=g=>[5,15,22,30,40,50][rank(g.bag)+1]+(hot(2)?8:0)+(r&&perk(14)?8:0),weight=()=>ids(r.bag).reduce((n,i)=>n+D[i].kg*r.bag[i],0)*(combo(8)?.5:1),shield=g=>([0,30,50,75,100,125][rank(g.armor)+1])+(hot(8)?20:0)
 function gun(id,g={}){
  let d=D[id],i=!d?7:id<22?id%5:id<30?5:id<38?6:7
@@ -686,8 +714,8 @@ function end(win,cause){
  p.stats[0]++;p.stats[2]+=a.kills;p.stats[3]+=win?a.loot:0;p.stats[4]+=a.boss||0
  for(let id of [day(),-Math.floor((day()+3)/7)]){let v=p.daily[id]??=[0,0,0];v[0]+=a.kills;v[1]+=+win;v[2]+=win?a.loot:0}
  let xp=10+a.kills*18+a.loot*6+(win?60:0)+(a.log&&win?120:0)
- p.xp+=xp;while(p.xp>=p.level*100){p.xp-=p.level*100;p.level++;p.points++}
- result=`<h1>${win?'Эвакуация завершена':'Сигнал потерян'}</h1>${maps[a.z]} · ${clock(a.t)} · ${cause}<h3>+${xp} опыта　 /　 Устранено ${a.kills}</h3>${win&&a.log?'<p>'+stories[a.z]+'</p>+2 жетона · +2 500 STR':''}<p>${win?'Доставлено':'Спасено в сейфе'} · ${kept.map(i=>D[i].name).join(', ')||'пусто'}</p>`
+ const gained=addPilotXP(xp)
+ result=`<h1>${win?'Эвакуация завершена':'Сигнал потерян'}</h1>${maps[a.z]} · ${clock(a.t)} · ${cause}<h3>+${xp} опыта　 /　 Устранено ${a.kills}</h3>${gained?'<p>Новых очков изучения: +'+gained+'</p>':''}${win&&a.log?'<p>'+stories[a.z]+'</p>+2 жетона · +2 500 STR':''}<p>${win?'Доставлено':'Спасено в сейфе'} · ${kept.map(i=>D[i].name).join(', ')||'пусто'}</p>`
  p.raid=r=null;view='ship';menu='Итоги';drawUI();save()
 }
 function gain(n=1){
@@ -994,7 +1022,7 @@ function panel(){
  case 'Высадка':return `<h3>Сектор ${p.zone+1}　 /　 ${maps[p.zone]}　 ·　 ${bossNames[p.zone%4]}</h3>`+grid(maps.map((m,j)=>B('zone:'+j,(j>p.high?'▣ ':'')+(j+1)+' · '+m,j===p.zone?'sel':'',j>p.high)))+`<p>Доставь сигнал для доступа к следующему сектору. До бури 16 минут. Больше времени на поверхности — больше патрулей.</p>`+row(openBtn('Склад','Комплект'),openBtn('Таланты'),'<b>'+(D[g.gun]?.name||'Кулаки')+'</b> · '+cap(g)+' сл. / '+kg(g)+' кг · Сейф '+(rank(g.safe)+1))+grid([B('go:0','Налегке<small>Кулаки · 4 слота · 5 кг</small>'),B('go:1','Бесплатный<small>Пистолет · аптечка · без сейфа</small>'),P('go:2','Своя экипировка ›')])
  case 'Резонанс':return '<h2>Выбери усиление до конца рейда</h2>'+grid(r.options.map(j=>{let link=combos.find(([x,y])=>j===x&&perk(y)||j===y&&perk(x));return B('mod:'+j,'<span><b>'+effects[j][0]+'</b><p>'+effects[j][1]+'</p>'+(link?'<em>◆ '+link[2]+' · '+link[3]+'</em>':'')+'</span>')}))+B('reroll','Другие варианты · '+r.retry,'',!r.retry)
  case 'Груз':return row(...parts.map((n,j)=>n+' '+r.hp[j]+'/'+maxhp[j]),'<em>Броня '+r.armor+'</em>')+`<h3>${ids(r.bag).length}/${cap(r.g)} слотов · ${weight().toFixed(1)}/${kg(r.g)} кг · Сейф ${r.secure?.length||0}/${safe()}</h3>`+grid(ids(r.bag).map(j=>B('loot:'+j,item(j,'×'+r.bag[j]+' · '+sell(j)+' STR '+(r.secure?.includes(j)?'◆':'')),i===j?'sel':'')))+(d?row(B('secure','Сейф ◆','',!safe()||d.q===4),B('drop','Выбросить стопку')):'')+'<h3>Резонанс</h3>'+r.mods.map(j=>effects[j].join(' · ')).join('<br>')+'<p>'+combos.filter((a,j)=>combo(j)).map(a=>a.slice(2).join(' — ')).join('<br>')+'</p>'+P('close','Продолжить')
- case 'Таланты':return `<b>Энергия ${used()} / ${power()}　 ·　 Свободные очки ${p.points}</b><p>Открой талант за очко. Нажми повторно, чтобы включить или снять. Новое очко за каждый уровень, энергия за каждый пятый.</p>`+['Движение','Оружие','Живучесть','Скрытность','Инженерия','Разведка'].map((n,k)=>'<em>'+n+'</em>'+grid(range(4).map(j=>{let a=k*4+j;return B('skill:'+a,(hot(a)?'◆ ':p.known.includes(a)?'◇ ':'＋ ')+skills[a]+' · '+charge(a),hot(a)?'sel':'')}))).join('')
+ case 'Таланты':return row('<div class="tile"><span>Очки изучения: <b>'+p.points+'</b><small>За каждый уровень +1 очко. До следующего: '+Math.max(0,p.level*100-p.xp)+' опыта.</small></span></div>','<div class="tile"><span>Энергия: <b>'+used()+' / '+power()+'</b><small>Свободно '+Math.max(0,power()-used())+' для включения изученных талантов.</small></span></div>')+'<p>Изучение расходует очко навсегда в текущем цикле. Включение и выключение бесплатны, но включённый талант занимает энергию. Каждые 5 уровней +1 к энергии.</p>'+['Движение','Оружие','Живучесть','Скрытность','Инженерия','Разведка'].map((n,k)=>'<em>'+n+'</em>'+grid(range(4).map(j=>{let a=k*4+j,known=p.known.includes(a),active=hot(a),need=charge(a),state=active?'Включён · Выключить':known?(used()+need<=power()?'Изучен · Включить':'Изучен · Не хватает энергии'):(p.points>0?'Не изучен · Изучить за 1 очко':'Не изучен · Нужно 1 очко');return B('skill:'+a,'<span>'+skills[a]+'<small>'+state+' · '+need+' эн.</small></span>',active?'sel':'')}))).join('')
  case 'Архив':return '<h2>Хроника тишины　'+p.logs.filter(j=>j<246).length+' / 10</h2>'+maps.map((m,j)=>'<p><b>'+m+'</b>　'+(p.logs.includes(236+j)?stories[j]:'Нет записи')+'</p>').join('')+openBtn('Каталог','Справочник · 250 предметов')
  case 'Контракты':return [day(),-Math.floor((day()+3)/7)].map((a,k)=>'<h2>'+['Сутки','Неделя'][k]+'</h2>'+grid([5,2,8].map((n,j)=>{let v=p.daily[a]?.[j]||0,m=n*(k?5:1);return B('claim:'+k+':'+j,['Устранить','Вернуться','Вывезти'][j]+' '+Math.min(m,v)+'/'+m+' · '+(v<0?'Получено':k?'5 ⬡ и 8 000':'1 ⬡ и 1 500'),'',v<m)}))).join('')
  case 'Верстак':return `<h3>Мастерская ${p.work} / 5</h3>Схемы изучаются при доставке. Один заказ занимает 20 секунд. Очередь равна уровню мастерской.<p>${p.jobs.map(a=>D[a.i].name+' · '+Math.max(0,Math.ceil((a.at-Date.now())/1000))+' с').join(' / ')}</p>`+row(B('upgrade','Улучшить · 2 ⬡','',p.work>=5||p.tokens<2),B('refresh','Обновить'),openBtn('Биржа'))+grid(recipes.map((j,n)=>B('make:'+n,item(j,'Провод ×1 · Лом ×2'+(n>2?' · Схема '+(n-2):'')),'',!ready(n))))
@@ -1039,8 +1067,7 @@ function click(cmd){
  case 'sound':p.music=!p.music;if(!p.music)music.pause();break
  case 'zone':p.zone=j;break
  case 'go':return launch(j)
- case 'skill':if(!p.known.includes(j)){if(!p.points)return tell('Нужно очко таланта');p.points--;p.known.push(j);if(used()+charge(j)<=power())p.hot.push(j)}
- else if(hot(j))p.hot=p.hot.filter(a=>a!==j);else if(used()+charge(j)<=power())p.hot.push(j);else tell('Сначала отключи другой талант');break
+ case 'skill':tell(changeTalent(j));break
  case 'mod':r.mods.push(j);delete r.options;if(j===25)r.revive++;if(j===21)r.armor+=50;menu='';s={};break
  case 'reroll':if(r.retry){r.retry--;offer()}return
  case 'loot':s.id=j;break
@@ -1166,6 +1193,7 @@ async function start(){
  if(data){online=true;net=data;if(net.data){rev=net.data.rev;p=JSON.parse(net.data.body)}}
  else if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
  else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
+ recoverTalentPoints();
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
  inputs();drawUI();save();watchForUpdate()

@@ -100,6 +100,7 @@ async function start(){
  if(data){online=true;net=data;if(net.data){rev=net.data.rev;p=JSON.parse(net.data.body)}}
  else if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
  else {$('#toast').textContent='Нет связи с сервером сохранений. Обнови страницу, чтобы переподключиться.';return}
+ recoverTalentPoints();
  r=p.raid;if(r)terrain()
  $('#toast').textContent='';if(!online&&!local||!localOK)tell(statusText())
  inputs();drawUI();save();watchForUpdate()

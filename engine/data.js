@@ -42,6 +42,34 @@ let p=fresh(),r=null,view='main',menu='',s={},net={lots:[],top:[]},rev=0,online=
 function inc(a,i,n=1){a[i]=(a[i]||0)+n;if(a[i]<=0)delete a[i]}
 function receive(i,n=1){inc(p.stock,i,n);if(D[i].k==='blueprint'&&!p.plans.includes(i))p.plans.push(i);if(i>=236&&!p.logs.includes(i))p.logs.push(i)}
 const hot=i=>p.hot.includes(i),perk=i=>r.mods.includes(i),combo=i=>perk(combos[i][0])&&perk(combos[i][1]),rank=i=>D[i]?.q??-1,charge=i=>[1,2,3,2][i%4],power=()=>4+Math.floor(p.level/5)+Math.min(3,p.cycle),used=()=>p.hot.reduce((v,i)=>v+charge(i),0)
+// Each pilot starts with two learned talents and one spending point. Every level adds a point.
+function recoverTalentPoints(){
+ const known=p.known;
+ if(!Number.isSafeInteger(p.level)||p.level<1||!Number.isSafeInteger(p.points)||p.points<0||
+ !Array.isArray(known)||new Set(known).size!==known.length||!known.includes(0)||!known.includes(4)||
+ known.some(i=>!Number.isInteger(i)||i<0||i>=skills.length))return false;
+ const remaining=Math.max(0,p.level-(known.length-2));
+ if(p.points>=remaining)return false;
+ p.points=remaining;return true;
+}
+function addPilotXP(xp){
+ const old=p.level;
+ p.xp+=xp;while(p.xp>=p.level*100){p.xp-=p.level*100;p.level++;p.points++}
+ return p.level-old;
+}
+function changeTalent(i){
+ if(!Number.isInteger(i)||i<0||i>=skills.length)return 'Неизвестный талант';
+ if(!p.known.includes(i)){
+  if(p.points<1)return 'Нет очков изучения. До следующего очка '+Math.max(0,p.level*100-p.xp)+' опыта.';
+  p.points--;p.known.push(i);
+  if(used()+charge(i)<=power()){p.hot.push(i);return 'Талант изучен и включён';}
+  return 'Талант изучен. Для включения требуется ещё '+(used()+charge(i)-power())+' энергии.';
+ }
+ if(hot(i)){p.hot=p.hot.filter(a=>a!==i);return 'Талант выключен. Энергия освобождена.'}
+ if(used()+charge(i)>power())return 'Не хватает '+(used()+charge(i)-power())+' энергии. Выключи другой талант.';
+ p.hot.push(i);return 'Талант включён';
+}
+
 const cap=g=>[4,10,15,20,25,30][rank(g.bag)+1]+(r&&perk(14)?5:0),kg=g=>[5,15,22,30,40,50][rank(g.bag)+1]+(hot(2)?8:0)+(r&&perk(14)?8:0),weight=()=>ids(r.bag).reduce((n,i)=>n+D[i].kg*r.bag[i],0)*(combo(8)?.5:1),shield=g=>([0,30,50,75,100,125][rank(g.armor)+1])+(hot(8)?20:0)
 function gun(id,g={}){
  let d=D[id],i=!d?7:id<22?id%5:id<30?5:id<38?6:7
