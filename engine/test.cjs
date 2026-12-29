@@ -387,6 +387,18 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  document.querySelector=oldQuery
  delete cv.getBoundingClientRect
  console.log('PASS safe mobile viewport canvas, HUD, expanded map and consistent aiming origin')
+ // The compact interaction caption stays above weapon status and fits the central lane.
+ for(const [cssWidth,cssHeight,compact] of [[756,372,true],[756,269,true],[579,239,true],[1920,1080,false]]){
+  const W=820,H=W*cssHeight/cssWidth,measure=t=>t.length*6,short=promptLayout('[E]  Открыть контейнер',compact,W,H,cssWidth,measure),
+   long=promptLayout('В круге враги · эвакуация недоступна',compact,W,H,cssWidth,measure)
+  for(const box of [short,long]){
+   assert.ok(box.y>=0&&box.y+box.height<=H-(compact?40:56))
+   assert.ok(box.x>=0&&box.x+box.width<=W)
+   if(compact){const rail=clamp(cssWidth*.28,200,250);assert.ok((box.x+box.width)*cssWidth/W<=cssWidth-rail-7)}
+  }
+  assert.ok(short.width<216&&short.y>H/2&&short.size===11)
+  assert.equal(long.lines.join(' '),'В круге враги · эвакуация недоступна')
+ }
  // Border is visual only, uses the same fixed bounds for all sides and caches the stitched view.
  const beforeEdge=JSON.stringify(r),oldEdgeSize=[W,H];imgs.length=0
  edgeCache.clear();edgeView=null

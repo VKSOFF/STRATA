@@ -36,6 +36,31 @@ function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)
 function label(str,x,y,col=white,size=12,align='left'){
  c.font='bold '+size+'px Arial';c.textAlign=align;c.lineWidth=3;c.strokeStyle='#10102e';c.strokeText(str,x,y);c.fillStyle=col;c.fillText(str,x,y)
 }
+// A short, content-sized interaction caption sits immediately above weapon status.
+function promptLayout(text,compact,width,height,cssWidth,measure){
+ const size=11,padding=7,lineHeight=13
+ // Reserve enough space for both side touch rails even on the narrowest landscape.
+ const rail=clamp(cssWidth*.28,200,250),scale=width/cssWidth
+ const cap=compact?Math.max(90,Math.min(220,width-2*(rail+12)*scale)):300
+ const limit=cap-2*padding,lines=[]
+ let line=''
+ for(const word of text.split(/\s+/)){
+  const next=line?line+' '+word:word
+  if(line&&measure(next)>limit){lines.push(line);line=word}else line=next
+ }
+ if(line)lines.push(line)
+ const boxWidth=Math.min(cap,Math.ceil(Math.max(0,...lines.map(measure)))+2*padding)
+ const boxHeight=lines.length*lineHeight+5,bottom=height-(compact?40:56)
+ return {lines,size,padding,lineHeight,x:(width-boxWidth)/2,y:bottom-boxHeight,width:boxWidth,height:boxHeight}
+}
+function interactionCaption(text,color,compact,width,height,cssWidth){
+ c.font='bold 11px Arial'
+ const measure=value=>c.measureText?.(value)?.width??value.length*6
+ const box=promptLayout(text,compact,width,height,cssWidth,measure)
+ rect(box.x,box.y,box.width,box.height,ink)
+ for(let i=0;i<box.lines.length;i++)label(box.lines[i],width/2,box.y+13+i*box.lineHeight,color,box.size,'center')
+ return box
+}
 function circle(x,y,d,col,fill=false){
  c.beginPath();c.arc(x,y,d,0,Math.PI*2);c.fillStyle=c.strokeStyle=col;c.lineWidth=1.6;fill?c.fill():c.stroke()
 }
@@ -667,10 +692,6 @@ function paint(t){
   label(name+' · '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'  ✹'+r.bombs,x,h-23,white,12,'center')
   rect(x-72,h-20,144,3,'#352f4d');rect(x-72,h-20,144*clamp(a.clip?r.mag[i]/a.clip:1,0,1),3,gold)
   label('Груз '+ids(r.bag).length+'/'+cap(r.g)+' · '+weight().toFixed(1)+' кг · '+r.mods.length+' мод.',x,h-7,white,11,'center')
-  if(info&&!big){
-   const text=info.length>38?info.slice(0,37)+'…':info,py=Math.min(h-58,y+40)
-   rect(x-108,py,216,19,ink);label(text,x,py+13,infoColor,12,'center')
-  }
  }else{
   rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
   bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
@@ -680,8 +701,9 @@ function paint(t){
   label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
   bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
   label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
-  if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,infoColor,12,'center')}
+
  }
+ if(info&&!big)interactionCaption(info,infoColor,compactCanvas,w,h,safe.width)
  mapHUD();w=fullW;h=fullH;c.restore()
 }
 
