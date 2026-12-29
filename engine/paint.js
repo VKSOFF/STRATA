@@ -231,16 +231,59 @@ function player(o,t,anchored=false){
  c.globalAlpha=1;
  if(armed&&o.flash)circle(o.x+o.face*29,o.y-(depth&&!o.jump?13:29),6,gold,true);
 }
+const mapColors={pilot:'#fffdef',base:mint,gate:'#d7a6ff',signal:gold,building:'#dfb78a',loot:'#89e4ff',enemy:'#ff646d'}
+function mapIcon(kind,x,y,size,dir=0){
+ c.save();c.translate(x,y)
+ const color=mapColors[kind],s=size,dark='#101c2c',poly=(pts,col)=>polygon(pts.map(([x,y])=>[x*s,y*s]),col)
+ if(kind==='pilot'){
+  c.rotate(dir);poly([[1.32,0],[-.91,-.76],[-.55,0],[-.91,.76]],dark)
+  poly([[1,0],[-.75,-.53],[-.35,0],[-.75,.53]],color)
+ }else if(kind==='base'){
+  circle(0,0,s,dark,true);circle(0,0,s*.89,color)
+  poly([[0,-.7],[.55,.47],[0,.2],[-.55,.47]],color)
+ }else if(kind==='gate'){
+  rect(-s,-s,s*2,s*2,dark);rect(-s*.81,-s*.81,s*1.62,s*1.62,color);rect(-s*.46,-s*.34,s*.92,s*1.15,dark)
+ }else if(kind==='signal'){
+  poly([[0,-1.15],[1.15,0],[0,1.15],[-1.15,0]],dark);poly([[0,-.87],[.87,0],[0,.87],[-.87,0]],color)
+  rect(-s*.16,-s*.2,s*.32,s*.67,dark)
+ }else if(kind==='building'){
+  poly([[-1,-.15],[0,-1],[1,-.15],[.8,-.15],[.8,.85],[-.8,.85],[-.8,-.15]],dark)
+  poly([[-.83,-.18],[0,-.79],[.83,-.18],[.65,-.18],[.65,.64],[-.65,.64],[-.65,-.18]],color)
+ }else if(kind==='loot'){
+  rect(-s,-s*.68,s*2,s*1.42,dark);rect(-s*.82,-s*.52,s*1.64,s*1.08,color);rect(-s*.82,-s*.13,s*1.64,s*.2,dark);rect(-s*.15,-s*.13,s*.3,s*.43,dark)
+ }else{
+  poly([[-.86,-.6],[-.6,-.86],[0,-.29],[.6,-.86],[.86,-.6],[.29,0],[.86,.6],[.6,.86],[0,.29],[-.6,.86],[-.86,.6],[-.29,0]],color)
+ }
+ c.restore()
+}
 function mapHUD(){
- let a=big?Math.min(w*.74,h*1.04):125,b=a*H/W,x=big?(w-a)/2:w-a-13,y=big?(h-b)/2:14
+ const portrait=h>w,wide=h<330,ratio=H/W
+ const legendHeight=portrait?68:48,sideWidth=wide?115:0
+ if(big)rect(0,0,w,h,'#090d20e0')
+ const a=big?Math.min(w*.82,Math.max(28,h-24-(wide?0:legendHeight))/ratio):portrait?166:156,b=a*ratio
+ const x=big?(w-a-sideWidth)/2:w-a-13,y=big?Math.max(12,(h-b-(wide?0:legendHeight))/2):14
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
- function dot(o,d,col,str){let u=a*o.x/W,v=b*o.y/H;circle(u,v,d,col,true);if(str&&big)label(str,u,v-10,col,11,'center')}
- if(r.z<6)for(let y=0;y<H;y+=20)dot({x:riverX(y),y},a*riverWidth()/W,'#44789b')
- for(const a of buildings)dot(a,big?4:2.5,'#e6bb86',a.variant===0?'Склад':null)
- for(let e of r.foes)if(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4)dot(e,e.k>=4?4:2,red)
- dot(home,4,mint,'Взлёт');dot(secret,4,'#bc93ff','Шлюз');if(!r.log)dot(signal,4,gold,'Сигнал')
- dot(r,4,white);c.restore()
+ const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
+ if(r.z<6)for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
+ for(const o of buildings)icon(o,'building',big?5:3)
+ for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
+ for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
+ icon(home,'base',big?8:5);icon(secret,'gate',big?7:4);if(!r.log)icon(signal,'signal',big?7:4)
+ const v=mouse.on?aimVector(mouse.clientX,mouse.clientY):null,dir=v&&(v.x||v.y)?Math.atan2(v.y,v.x):Math.atan2(0,r.face||1)
+ mapIcon('pilot',a*r.x/W,b*r.y/H,big?8:5.8,dir)
+ c.restore()
+ if(big){
+  const entries=[['pilot','Вы'],['base','База'],['gate','Шлюз'],['signal','Сигнал'],['building','Здание'],['loot','Тайник'],['enemy','Враг']]
+  const cols=wide?1:4,cell=wide?100:portrait?119:85,font=portrait?18:12,row=wide?14:portrait?28:20,width=cols*cell
+  const rows=Math.ceil(entries.length/cols),ly=wide?Math.max(6,y+(b-row*rows)/2):y+b+7,lx=wide?x+a+12:(w-width)/2
+  rect(lx-4,ly-3,width+8,row*rows+5,ink)
+  for(let i=0;i<entries.length;i++){
+   const ux=lx+(i%cols)*cell+9,uy=ly+row*(Math.floor(i/cols)+.5)
+   mapIcon(entries[i][0],ux,uy,portrait?7:5)
+   label(entries[i][1],ux+12,uy+font*.33,mapColors[entries[i][0]],font)
+  }
+ }
 }
 function paint(t){
  if(view==='main')return
@@ -306,7 +349,7 @@ function paint(t){
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
  let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':ex?'[E]  Эвакуация':''
- if(info){rect(x-121,y+22,242,25,ink);label(info,x,y+39,mint,13,'center')}
+ if(info&&!big){rect(x-121,y+22,242,25,ink);label(info,x,y+39,mint,13,'center')}
  mapHUD()
 }
 

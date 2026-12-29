@@ -245,6 +245,29 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  assert.ok(imgs.includes(atlas[4]));assert.ok(imgs.includes(atlas[6]));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
  const cachedHill=reliefTiles.get(sampleHill);paint(2);assert.equal(reliefTiles.get(sampleHill),cachedHill);assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
  painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
+ // Map observation: only nearby crates seen unobstructed; opened and empty look identical.
+ const mapState={x:r.x,y:r.y,boxes:r.boxes,foes:r.foes,world:r.world},oldBig=big,oldMouse=mouse
+ const front=hut.y+hut.h/2
+ r.x=hut.x+65;r.y=front+35;r.boxes=[
+  {x:r.x,y:r.y+22,k:4,i:157,taken:true},{x:r.x+25,y:r.y+22,k:6,i:120,items:{120:1}},
+  {x:hut.x+65,y:front-32,k:5,i:142},{x:4100,y:4010,k:4,i:157},
+  {x:r.x,y:r.y,k:15,i:236}
+ ];
+ r.foes=[{x:r.x+50,y:r.y,k:1,hp:3},{x:r.x-50,y:r.y,k:0,hp:0},{x:4100,y:4010,k:2,hp:4}]
+ discoverCrates()
+ assert.deepEqual(r.boxes.map(a=>!!a.mapSeen),[true,true,false,false,false]);assert.equal(r.foes.length,3)
+ const seen=JSON.parse(JSON.stringify(r));r.boxes=seen.boxes
+ r.x=300;r.y=1800;discoverCrates();assert.deepEqual(r.boxes.map(a=>!!a.mapSeen),[true,true,false,false,false])
+ r.x=hut.x+65;r.y=front+35
+ const realIcon=mapIcon,icons=[]
+ mapIcon=(kind,x,y,size,dir)=>{icons.push({kind,x,y,size,dir});realIcon(kind,x,y,size,dir)}
+ big=false;mouse={};r.face=-1;mapHUD()
+ assert.equal(icons.filter(a=>a.kind==='loot').length,2)
+ assert.equal(icons.filter(a=>a.kind==='enemy').length,1)
+ assert.equal(icons.find(a=>a.kind==='pilot').dir,Math.PI)
+ assert.ok(icons.some(a=>a.kind==='base')&&icons.some(a=>a.kind==='gate')&&icons.some(a=>a.kind==='signal')&&icons.some(a=>a.kind==='building'))
+ delete r.world;terrain();r.x=300;r.y=1800;discoverCrates();assert.deepEqual(r.boxes.map(a=>!!a.mapSeen),[true,true,false,false,false])
+ Object.assign(r,mapState);terrain();mapIcon=realIcon;big=oldBig;mouse=oldMouse
  // Round-trip a depleted container and a partial container; opening either must never call loot generation.
  const saved=JSON.parse(JSON.stringify(r));r=saved;terrain()
  r.x=526;r.y=1100;menu='';interact();assert.equal(menu,'Контейнер');assert.deepEqual(r.boxes[0].items,{});click('close')

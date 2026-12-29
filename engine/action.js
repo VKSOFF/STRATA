@@ -79,6 +79,11 @@ function containerLoot(k,first,rng=Math.random,extra=true){
  }
  return items
 }
+// Discovery belongs to the individual persistent crate, not its contents or opened status.
+function discoverCrates(){
+ if(!r)return
+ for(const a of r.boxes)if(a.k!==15&&!a.mapSeen&&dist(a,r)<=175&&!wallBetween(r.x,r.y,a.x,a.y))a.mapSeen=true
+}
 function boxItems(a){
  if(!a.items){a.items=a.taken?{}:{[a.i]:1};a.native={...a.items}}
  if(!a.native)a.native={}
@@ -208,7 +213,7 @@ function launch(mode){
  }
  spawn(3580,3430,4+r.z%4)
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
- terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
+ terrain();discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
 // Keep equipped slots stable across switching; old raids used the primary slot as the active hand.
 function activeWeaponSlot(a=r){
@@ -259,7 +264,7 @@ function interact(){
  let a=nearby(),b=exitPoint()
  if(a){
  if(a.k===15){r.log=true;a.taken=true;r.loot++;beep(740);tell('+ '+D[a.i].name);gain(hot(21)?6:3);save();return}
- boxItems(a);s={box:r.boxes.indexOf(a)};menu='Контейнер';drawUI();save()
+ a.mapSeen=true;boxItems(a);s={box:r.boxes.indexOf(a)};menu='Контейнер';drawUI();save()
  }else if(b){
  if(b===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
  if(!r.extract){r.extract=(b===home?9:5)-(hot(23)?3:0);spawn(r.x+(b===home?380:-380),r.y+160,2);beep(290)}
@@ -433,6 +438,7 @@ function tick(dt){
  const looting=view==='raid'&&menu==='Контейнер'
  if((menu&&!looting)||view==='main')return
  move(dt);if(!r)return
+ discoverCrates()
  if(looting&&!reachableBox(openBox())){menu='';s={};gain(0);drawUI();tell('Контейнер вне доступа')}
  r.t+=dt
  if(r.t>=960)return end(false,'Буря')
