@@ -1,5 +1,19 @@
 
-const touch=matchMedia('(pointer:coarse)').matches,B=(a,l,cl='',off=false)=>`<button data-a="${a}" class="${cl}" ${off?'disabled':''}>${l}</button>`,P=(a,l,off=false)=>B(a,l,'primary',off),row=(...a)=>'<div class="row">'+a.join('')+'</div>',grid=a=>'<div class="grid">'+a.join('')+'</div>',openBtn=(m,l=m)=>B('open:'+m,l),wallet=()=>`<b>${money(p.cash)} STR</b>　<em>⬡ ${p.tokens}</em>`
+const B=(a,l,cl='',off=false)=>`<button data-a="${a}" class="${cl}" ${off?'disabled':''}>${l}</button>`,P=(a,l,off=false)=>B(a,l,'primary',off),row=(...a)=>'<div class="row">'+a.join('')+'</div>',grid=a=>'<div class="grid">'+a.join('')+'</div>',openBtn=(m,l=m)=>B('open:'+m,l),wallet=()=>`<b>${money(p.cash)} STR</b>　<em>⬡ ${p.tokens}</em>`
+// Input layout belongs to this browser/device, not the synchronized game save.
+const screenControlsKey='strata-screen-controls-v1'
+function readScreenControlsChoice(){
+ try{const stored=window.localStorage?.getItem(screenControlsKey);if(stored==='1'||stored==='0')return stored==='1'}catch{}
+ return null
+}
+let screenControlsChoice=readScreenControlsChoice()
+function defaultScreenControls(){return matchMedia('(pointer:coarse)').matches||(!matchMedia('(pointer:fine)').matches&&(window.navigator?.maxTouchPoints||0)>0)}
+function screenControlsEnabled(){return screenControlsChoice??defaultScreenControls()}
+function toggleScreenControls(){
+ screenControlsChoice=!screenControlsEnabled()
+ try{window.localStorage?.setItem(screenControlsKey,screenControlsChoice?'1':'0')}catch{}
+}
+const joystick=()=>'<div class="pad" aria-label="Джойстик движения">✥</div>'
 const slots={gun:'Основное',alt:'Запасное',round:'Боезапас',bomb:'Гранаты',armor:'Костюм',bag:'Рюкзак',safe:'Сейф',...Object.fromEntries(mods.map((v,i)=>['m'+i,v]))}
 function salvage(i){
  const d=D[i];if(d.q===4)return null
@@ -264,15 +278,17 @@ function refreshContractPanel(now=Date.now()){
 }
 const stations=[['Контракты',15,22],['Верстак',23,51],['Биржа',50,24],['Склад',81,40],['Таланты',85,68],['Архив',54,85]]
 function drawUI(){
+ resetPointerInput()
  if(menu||view!=='raid')quickMenu=''
  keys={};stick={};mouse={};fire=false
  document.body.className=view==='raid'&&!menu?'cross':''
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+
  if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
- $('#ui').innerHTML=html
+ const ui=$('#ui');ui.className='view-'+view+(quickMenu&&!menu?' quick-open':'');ui.innerHTML=html
 }
 function audioSettings(){
  return '<div class="audio-settings">'+[['music','Музыка'],['fx','Звуковые эффекты']].map(([kind,title])=>{
@@ -288,7 +304,9 @@ function panel(){
  <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
  <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
- case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
+ case 'Полный экран':return fullscreenHelpPanel()
+ case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(screenControlsEnabled()?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
+
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
  case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
  case 'Итоги':return result+P('close','На корабль')
@@ -331,15 +349,41 @@ function devicePanel(){
  (failed?'<p class="warn">Сохранение не синхронизировано. Сначала восстанови связь с сервером.</p>':r?'<p>Код доступен после завершения рейда.</p>':'')+
  (s.deviceMessage?'<p role="status">'+s.deviceMessage+'</p>':'')
 }
+const isStandalone=()=>Boolean(globalThis.navigator?.standalone||matchMedia('(display-mode: standalone)').matches)
+const appleMobile=()=>{const n=globalThis.navigator;return /iPhone|iPad|iPod/i.test(n?.userAgent||'')||n?.platform==='MacIntel'&&n?.maxTouchPoints>1}
+let fullscreenReturn=''
+function fullscreenHelp(){
+ fullscreenReturn=menu;menu='Полный экран';s={};drawUI()
+}
+function fullscreenHelpPanel(){
+ const apple=appleMobile()
+ return '<section class="fullscreen-help"><h3>Игра без панели браузера</h3>'+
+ (apple?'<p>На iPhone Safari не позволяет обычной веб-игре самой скрыть адресную строку. Можно открыть STRATA отдельным веб-приложением:</p><ol><li>Закончи рейд и сохрани прогресс.</li><li>В Safari нажми «Поделиться» (квадрат со стрелкой вверх).</li><li>Выбери «На экран Домой». Если есть «Открывать как веб-приложение», включи.</li><li>Нажми «Добавить». Открой STRATA с экрана Домой и поверни телефон горизонтально.</li></ol><p>Если приложение попросит вход, получи в старой авторизованной вкладке новый код в «Настройки → Вход на другом устройстве» и введи его туда. Это тот же профиль. Закончив перенос, закрой прежнюю игру, не играй в двух окнах одновременно.</p>':
+ '<p>Браузер не разрешил полноэкранный режим. Попробуй его стандартную команду полноэкранного режима или «Установить приложение» / «Добавить на главный экран», если доступно. Если отдельное приложение попросит вход, используй одноразовый код устройства из текущего авторизованного профиля.</p>')+
+ P('full-back','Понятно')+'</section>'
+}
+async function toggleFullscreen(){
+ if(isStandalone()){tell('STRATA уже открыта отдельным веб-приложением');return}
+ try{
+  const element=document.fullscreenElement||document.webkitFullscreenElement
+  const exit=document.exitFullscreen||document.webkitExitFullscreen
+  if(element&&typeof exit==='function'){await exit.call(document);return}
+  const root=document.documentElement,request=root?.requestFullscreen||root?.webkitRequestFullscreen
+  if(typeof request!=='function'||document.fullscreenEnabled===false&&document.webkitFullscreenEnabled!==true){fullscreenHelp();return}
+  await request.call(root)
+ }catch{fullscreenHelp()}
+}
 function click(cmd){
  let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0,detailPos=$('.inspector')?.scrollTop||0
  if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu)closeQuickMenu()}return}
  if(a==='quick')return setQuickMenu(b)
+ if(a==='pad'&&menu==='Настройки'){toggleScreenControls();drawUI();if($('.content'))$('.content').scrollTop=pos;return}
  if(a==='quick-close'){closeQuickMenu();return}
  if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);closeQuickMenu()}return}
 
  if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
- if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
+ if(a==='full')return toggleFullscreen()
+ if(menu==='Полный экран'&&(a==='full-back'||a==='close')){menu=fullscreenReturn;s={};drawUI();return}
  if(busy)return tell('Синхронизация…')
  if(a==='device-code')return menu==='Настройки'&&issueDeviceCode()
  if(a==='device-copy')return menu==='Настройки'&&copyDeviceCode()
@@ -355,7 +399,6 @@ function click(cmd){
  case 'close':if(menu==='Пауза')resumePause();else {menu='';s={};resumeRaidChoices()}break
  case 'fail':if(s.fail)return end(false,'Пилот оставил груз');s.fail=true;break
  case 'reset':if(s.reset&&p.logs.includes(245)){let cycle=p.cycle+1,tag=p.tag;p={...fresh(),cycle,tag};s={}}else s.reset=true;break
- case 'pad':p[a]=!p[a];break
  case 'fx':toggleVolume('fx');break
  case 'auto':p.auto=p.auto===false;break
  case 'sound':toggleVolume('music');break

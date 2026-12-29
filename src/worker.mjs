@@ -5,7 +5,12 @@ const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padSt
 const sha256 = async value => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const json = (value, status=200) => Response.json(value, {status, headers:{'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'}});
-const loginHtml = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STRATA · Закрытая альфа</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#10132b;color:#f5f4ec;font:17px system-ui}main{width:min(88vw,28rem)}h1{color:#ffc15c;letter-spacing:.13em}p{line-height:1.55}input,button{box-sizing:border-box;width:100%;margin-top:.65rem;padding:.8rem;border:1px solid #625a87;border-radius:4px;font:inherit}input{background:#1c1e39;color:#fff}button{background:#ffbf59;color:#211832;font-weight:700}</style><main><h1>STRATA</h1><p>Северный предел · закрытая альфа</p><form action="/alpha/login" method="post"><label for="code">Код приглашения или устройства</label><input id="code" name="code" type="password" maxlength="34" minlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти в игру</button></form></main></html>';
+const publicPwaAssets = new Map([
+  ['/manifest.webmanifest','application/manifest+json; charset=utf-8'],
+  ['/apple-touch-icon.png','image/png'],['/icon-192.png','image/png'],['/icon-512.png','image/png'],
+  ['/favicon.svg','image/svg+xml']
+]);
+const loginHtml = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10132b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="STRATA"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><title>STRATA · Закрытая альфа</title><style>body{box-sizing:border-box;margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(12px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));background:#10132b;color:#f5f4ec;font:17px system-ui}main{width:min(100%,28rem)}h1{color:#ffc15c;letter-spacing:.13em}p{line-height:1.55}input,button{box-sizing:border-box;width:100%;margin-top:.65rem;padding:.8rem;border:1px solid #625a87;border-radius:4px;font:inherit}input{background:#1c1e39;color:#fff}button{background:#ffbf59;color:#211832;font-weight:700}</style><main><h1>STRATA</h1><p>Северный предел · закрытая альфа</p><form action="/alpha/login" method="post"><label for="code">Код приглашения или устройства</label><input id="code" name="code" type="password" maxlength="34" minlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required><button>Войти в игру</button></form></main></html>';
 const csp = "default-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const page = (message='', status=200) => new Response(loginHtml.replace('</form>', '</form>'+(message?'<p role="alert">'+message+'</p>':'')), {status,headers:{
   'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
@@ -133,6 +138,18 @@ export default {
   async fetch(req,env){
     const path=new URL(req.url).pathname;
     try{
+      // Only a fixed allowlist of public install metadata; the game, media and API remain session-protected.
+      if(publicPwaAssets.has(path)){
+        if(req.method!=='GET'&&req.method!=='HEAD')return json({},405);
+        const response=await env.ASSETS.fetch(req);
+        if(!response.ok)return response;
+        const headers=new Headers(response.headers);
+        headers.set('Content-Type',publicPwaAssets.get(path));
+        headers.set('Cache-Control','public, max-age=3600');
+        headers.set('X-Content-Type-Options','nosniff');headers.set('X-Robots-Tag','noindex, nofollow');
+        headers.set('Referrer-Policy','no-referrer');headers.delete('Set-Cookie');
+        return new Response(req.method==='HEAD'?null:response.body,{status:response.status,headers});
+      }
       if(!env.DB)return json({error:'database_unavailable'},503);
       if(path==='/alpha/login'&&req.method==='POST')return login(req,env.DB);
       const uid=await profile(req,env.DB);

@@ -160,3 +160,29 @@ test('device pairing is authenticated, rate limited, expiring, single-use, sessi
  assert.equal((await d.get(phone)).data.rev,2);
  assert.equal((await d.get(b)).data.rev,1);
 });
+
+test('PWA shell exposes only benign manifest and icons while game, media and saves stay closed',async()=>{
+ const publicNames=['manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','favicon.svg'];
+ const assetCalls=[],ASSETS={fetch(req){
+   const path=new URL(req.url).pathname,filename=path.slice(1);assetCalls.push(path);
+   assert.ok(publicNames.includes(filename),'unexpected public asset '+path);
+   return new Response(readFileSync(new URL('../public/'+filename,import.meta.url)),{headers:{'Set-Cookie':'untrusted=example'}});
+ }};
+ const publicFetch=(path,method='GET')=>worker.fetch(new Request(origin+path,{method}),{ASSETS});
+ const manifest=await publicFetch('/manifest.webmanifest');assert.equal(manifest.status,200);
+ assert.equal(manifest.headers.get('content-type'),'application/manifest+json; charset=utf-8');
+ assert.equal(manifest.headers.get('set-cookie'),null);assert.match(manifest.headers.get('cache-control'),/^public/);
+ const m=await manifest.json();assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.equal(m.display,'standalone');assert.equal(m.orientation,'landscape');
+ for(const name of publicNames.slice(1)){
+  const response=await publicFetch('/'+name);assert.equal(response.status,200);
+  if(name.endsWith('.png')){const bytes=Buffer.from(await response.arrayBuffer());assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.ok([180,192,512].some(x=>x===bytes.readUInt32BE(16)));assert.equal(bytes.readUInt32BE(16),bytes.readUInt32BE(20))}
+ }
+ const head=await publicFetch('/manifest.webmanifest','HEAD');assert.equal(head.status,200);assert.equal(await head.text(),'');
+ assert.equal((await publicFetch('/manifest.webmanifest','POST')).status,405);
+ const d=make(),landing=await d.fetch('/');
+ const html=await landing.text();assert.match(html,/apple-mobile-web-app-capable/);assert.match(html,/viewport-fit=cover/);assert.match(html,/manifest.webmanifest/);
+ for(const path of ['/game.js','/actors.webp','/strata.mp3','/api/orbit','/api/device-code','/version.json','/manifest.webmanifest/game.js','/game.css','/service-worker.js']){
+   assert.equal((await d.fetch(path)).status,401,path)
+ }
+ assert.equal(assetCalls.length,6);
+});

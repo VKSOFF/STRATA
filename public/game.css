@@ -44,3 +44,106 @@
 .raid-pause-button{border-color:#ffc15c;color:#ffc15c;min-width:2.2em;text-align:center}
 
 .hud .resonance-ready{border-color:#72ebca;color:#c5f6df}
+.pad,.controls button[data-a="KeyJ"],.controls button[data-a="KeyC"],canvas{touch-action:none}.pad{overscroll-behavior:none;-webkit-touch-callout:none}
+
+/* Fit the visible Safari viewport, including changing browser chrome, without drawing under the notch.
+   JS updates the displayed viewport size at scale 1 only; pinch zoom remains accessible in menus. */
+:root{
+ --viewport-width:100vw;--viewport-height:100vh;--viewport-top:0px;--viewport-left:0px;
+ --game-width:calc(var(--viewport-width) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+ --game-height:calc(var(--viewport-height) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+}
+@supports(height:100dvh){:root{--viewport-height:100dvh;--viewport-width:100dvw}}
+html,body{height:100%;width:100%;overscroll-behavior:none}
+#root{position:fixed;inset:auto;left:calc(var(--viewport-left) + env(safe-area-inset-left,0px));top:calc(var(--viewport-top) + env(safe-area-inset-top,0px));width:var(--game-width);height:var(--game-height);overflow:hidden}
+#root canvas,#root #ui,#root #wall,#root #toast{position:absolute}
+#root canvas,#root #ui,#root #wall{inset:0;width:100%;height:100%}
+#root #toast{max-width:90%;width:max-content}
+#root .panel{max-width:calc(100% - 10px);max-height:calc(100% - 10px)}
+#root .pad{width:min(21vh,24%);height:auto;aspect-ratio:1/1}
+#root .container-window,#root .panel.with-inspector{max-height:calc(100% - 10px)}
+#root .content,#root .inspector,#root .loot-list,#root .loot-inspect,#root .gear-candidates{touch-action:pan-y pinch-zoom}
+#root canvas,#root .pad,#root .controls,#root .controls button{touch-action:none}
+#root button{touch-action:manipulation}
+#root .controls button{touch-action:none}
+#update-banner{top:calc(var(--viewport-top) + env(safe-area-inset-top,0px) + 8px);max-width:calc(var(--game-width) - 16px)}
+.fullscreen-help ol{padding-left:1.55em;line-height:1.45;color:#d4deed}
+.fullscreen-help li{margin:.4em 0}
+
+
+/* Safari landscape: use the shell's safe playable box rather than the old
+   percentage positions that stacked over the canvas or modal scroll area. */
+.ship-stations{display:contents}
+html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@media (orientation:landscape) and (max-height:520px), (orientation:landscape) and (pointer:coarse){
+ #ui{font-size:clamp(12px,1.35vw,15px)}
+ #ui button{min-height:44px}
+ #ui .corner,#ui .top{top:6px;max-width:calc(100% - 12px);gap:4px;padding:0}
+ #ui .corner{right:6px}#ui .top{left:6px}
+ #ui .corner button,#ui .top button{padding:5px 8px;min-width:44px;text-align:center}
+ #ui .view-main,#ui .view-ship{overflow:hidden}
+ #ui.view-main .title{left:auto;top:56px;bottom:25px;right:12px;width:min(48%,330px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:center;gap:6px;font-size:clamp(12px,1.6vw,16px);text-shadow:none}
+ #ui.view-main .title button{min-width:0;min-height:44px;padding:6px 9px;white-space:normal;line-height:1.15;background:#14162de8;border:1px solid #625a87;text-shadow:none}
+ #ui.view-main .title .primary{grid-column:1/-1;margin:0;color:#242039;background:#ffbc53;clip-path:none;box-shadow:none;border:1px solid #ffdc72;font-size:1.02em}
+ #ui.view-main .title button:last-child{grid-column:1/-1}
+ #ui.view-main .version{left:12px;bottom:7px;top:auto;right:auto;font-size:10px;letter-spacing:.04em}
+ #ui.view-ship .top{max-width:49%;white-space:nowrap}#ui.view-ship .corner{max-width:49%}
+ #ui.view-ship .ship-stations{display:grid;position:absolute;left:8px;right:8px;top:56px;bottom:8px;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:7px;align-content:center;align-items:end;pointer-events:none}
+ #ui.view-ship .loc{position:relative;inset:auto!important;transform:none;width:100%;min-height:44px;font-size:clamp(12px,1.6vw,16px);text-align:center;align-self:end;box-shadow:none;overflow-wrap:anywhere;pointer-events:auto;padding:6px 4px}
+ #ui.view-ship .loc:after{display:none}
+ #ui.view-ship:has(.pad) .ship-stations{left:calc(clamp(76px,calc(var(--game-height,100dvh) * .35),124px) + 18px)}
+ #ui .foot{display:none}
+ /* Raid: two rails leave viewport centre and map/pilot indicators unobscured. */
+ #ui.view-raid{--rail-top:max(48px,calc(var(--game-width,100vw)*.055 + 4px))} #ui.view-raid .hud{position:absolute;top:var(--rail-top);left:6px;right:auto;display:flex;flex-wrap:wrap;align-items:flex-start;max-width:min(42%,270px);gap:3px;font-size:12px}
+ #ui.view-raid .hud button{padding:4px 7px;min-width:44px;min-height:44px;line-height:1.12;text-align:center}
+ #ui.view-raid .hud .heal-hud{flex:1;min-width:74px;max-width:124px;font-size:10px;white-space:normal;max-height:44px;overflow:hidden;text-overflow:ellipsis}
+ #ui.view-raid .hud .resonance-ready{position:absolute;top:47px;left:min(30vw,166px);max-width:94px;font-size:10px}
+ #ui.view-raid .weapon-switch{left:6px;top:calc(var(--rail-top) + 47px);width:min(30%,160px);gap:0;max-height:44px}
+ #ui.view-raid .hud:has(.resonance-ready)+.weapon-switch{top:calc(var(--rail-top) + 47px)}
+ #ui.view-raid .weapon-switch button{font-size:12px;min-height:44px;padding:4px 8px;line-height:1.1;overflow:hidden}
+ #ui.view-raid .pad,#ui.view-ship .pad{left:8px;right:auto;bottom:8px;width:clamp(76px,calc(var(--game-height,100dvh) * .35),124px);height:auto;aspect-ratio:1;border:2px solid #d5d9f299;font-size:22px;touch-action:none}
+ #ui.view-raid .controls{left:auto;right:6px;bottom:6px;top:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px;width:clamp(200px,28%,250px);gap:4px;touch-action:none}
+ #ui.view-raid .controls button{min-width:0;min-height:44px;padding:3px;font-size:11px;text-align:center;letter-spacing:0;line-height:1.1;overflow-wrap:anywhere;touch-action:none}
+ #ui.view-raid .controls button[data-a="KeyJ"],#ui.view-raid .controls button[data-a="KeyE"]{grid-column:span 2;font-size:13px;font-weight:800}
+ #ui.view-raid .controls button[data-a="KeyE"]{background:#234c49;color:#e3fff1;border-color:#76d9b7}
+ #ui.view-raid.quick-open .hud,#ui.view-raid.quick-open .weapon-switch,#ui.view-raid.quick-open .pad,#ui.view-raid.quick-open .controls{visibility:hidden}
+ #ui .quick-menu.radial-menu{--radius:clamp(62px,calc(var(--game-height,100dvh) * .22),115px)}
+ #ui .radial-footer button{font-size:11px;min-height:36px}
+ /* Full safe-area modal, non-scrolling title and a single scrolling content area.
+    Independent loot columns keep action buttons and close controls reachable. */
+ #ui .shade{padding:4px;place-items:stretch}
+ #ui .panel,#ui .panel.with-inspector,#ui .container-window{width:100%;height:100%;min-height:0;max-height:100%;max-width:none;border-radius:4px;box-shadow:none}
+ #ui .head{padding:0 6px;min-height:44px;flex-shrink:0;flex-wrap:nowrap;gap:5px}
+ #ui .head strong{min-width:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #ui .head b,#ui .head em{font-size:11px;white-space:nowrap}
+ #ui .head button{flex:none;min-width:44px;min-height:44px;text-align:center;padding:4px}
+ #ui .panel-body{flex:1;min-height:0;overflow:hidden}
+ #ui .panel-body>.content{min-height:0;overflow:auto;padding:8px;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+ #ui .panel-body .content :is(p,small){line-height:1.35}
+ #ui .panel-body .content .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr));gap:5px;margin:6px 0}
+ #ui .panel-body .content button{min-height:44px;line-height:1.15;overflow-wrap:anywhere;touch-action:pan-y;padding:5px 7px}
+ #ui .panel-body .content input[type=range]{min-height:34px;touch-action:pan-x}
+ #ui .panel-body .content .row{gap:4px}
+ #ui .panel-body .content h2,#ui .panel-body .content h3{margin:5px 0}
+ #ui .with-inspector .panel-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(140px,1fr);position:relative}
+ #ui .with-inspector .inspector{display:block;position:static;width:auto;min-width:0;max-width:none;padding:6px;overflow:auto;touch-action:pan-y}
+ #ui .with-inspector .inspector:not(.is-open){display:none}
+ #ui .with-inspector .panel-body:not(:has(.inspector.is-open)){grid-template-columns:minmax(0,1fr)}
+ #ui .inspector button{min-height:44px;touch-action:pan-y}
+ #ui .container-window .content{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;padding:4px;gap:4px}
+ #ui .container-window .loot-toolbar{gap:4px;min-height:0;align-items:center}
+ #ui .container-window .loot-actions{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:thin}
+ #ui .container-window .loot-actions button{white-space:nowrap;flex:none;min-height:38px;font-size:11px;padding:4px 6px}
+ #ui .container-window .loot-notice{min-width:0;max-width:36%;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+ #ui .container-window .loot-columns{min-height:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}
+ #ui .container-window .loot-list{min-height:0;overflow-y:auto;touch-action:pan-y}
+ #ui .container-window .loot-list .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,100px),1fr));gap:4px;margin:0}
+ #ui .container-window .loot-list button{min-height:44px;font-size:11px;padding:4px}
+ #ui .container-window .loot-inspect{max-height:clamp(32px,calc(var(--game-height,100dvh)*.24),90px);min-height:0;overflow:auto;touch-action:pan-y}
+ #ui .audio-setting{grid-template-columns:minmax(7em,auto) minmax(0,1fr) 3.2em;gap:7px;padding:3px 6px}
+ #ui .audio-setting span{grid-column:auto}
+ #ui .audio-settings{gap:4px;margin-bottom:6px}
+ #ui .device-code{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ #ui .device-code input{min-height:44px;font-size:16px}
+}
+

@@ -109,6 +109,36 @@ ended.splice(0).forEach(n=>n.onended());
 spawn(r.x,r.y+150,1);r.foes[0].cd=0;r.foes[0].t=4;audio.currentTime=1;
 tick(1/60);assert.ok(r.shots.some(s=>s.enemy));assert.equal(starts,10);
 console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute, resume, voice cap and weapon/hostile triggers');
+// Per-device mobile layout and actual multi-pointer lifecycle, including UI redraws.
+cv.style={}
+const oldMatch=global.matchMedia,oldWindowStorage=window.localStorage,localPrefs={}
+window.localStorage={getItem:k=>localPrefs[k]??null,setItem:(k,v)=>localPrefs[k]=v}
+global.matchMedia=q=>({matches:q==='(pointer:coarse)'})
+screenControlsChoice=readScreenControlsChoice();assert.equal(screenControlsEnabled(),true)
+const oldPad=p.pad;click('open:Настройки');assert.ok(panel().includes('Экранные кнопки · вкл'))
+click('pad');assert.equal(screenControlsEnabled(),false);assert.equal(localPrefs[screenControlsKey],'0');assert.equal(p.pad,oldPad);assert.ok(panel().includes('Экранные кнопки · выкл'))
+screenControlsChoice=readScreenControlsChoice();assert.equal(screenControlsEnabled(),false);click('close');assert.ok(!mock.innerHTML.includes('class="pad"'))
+click('open:Настройки');click('pad');click('close');assert.ok(mock.innerHTML.includes('class="pad"'));assert.ok(mock.innerHTML.includes('class="controls"'))
+let prevented=0,captured=new Set(),released=[]
+pad.setPointerCapture=id=>captured.add(id);pad.hasPointerCapture=id=>captured.has(id);pad.releasePointerCapture=id=>{captured.delete(id);released.push(id)}
+listeners.pointerdown(event(80,40,{target:pad,pointerType:'touch',pointerId:17,button:0,buttons:1,preventDefault(){prevented++}}))
+assert.equal(captured.has(17),true);assert.equal(prevented,1)
+listeners.pointermove(event(240,60,{target:cv,pointerType:'touch',pointerId:17,buttons:1}));assert.ok(stick.x>.9);assert.ok(Math.hypot(stick.x,stick.y)<=1.00001)
+listeners.pointerdown(event(200,40,{target:trigger,pointerType:'touch',pointerId:18,button:0,buttons:1}));assert.equal(fire,true)
+listeners.lostpointercapture(event(200,40,{target:trigger,pointerType:'touch',pointerId:18}));assert.equal(fire,false);assert.ok(stick.x>.9)
+const touchCrouch={dataset:{a:'KeyC'},closest:s=>s==='button'?touchCrouch:null}
+listeners.pointerdown(event(150,60,{target:touchCrouch,pointerType:'touch',pointerId:19,button:0,buttons:1}));assert.equal(keys.KeyC,true)
+listeners.pointercancel(event(150,60,{target:touchCrouch,pointerType:'touch',pointerId:19}));assert.equal(keys.KeyC,false)
+click('open:Груз');assert.equal(stick.x,undefined);assert.ok(released.includes(17));click('close')
+listeners.pointerdown(event(70,50,{target:pad,pointerType:'touch',pointerId:20,button:0,buttons:1}));assert.ok(stick.x>0)
+listeners.pointercancel(event(70,50,{target:pad,pointerType:'touch',pointerId:20}));assert.equal(stick.x,undefined)
+// The desktop default does not inherit legacy profile p.pad or the mobile device's stored choice.
+global.matchMedia=q=>({matches:q==='(pointer:fine)'})
+delete localPrefs[screenControlsKey];screenControlsChoice=readScreenControlsChoice();p.pad=true;assert.equal(screenControlsEnabled(),false)
+if(oldPad===undefined)delete p.pad;else p.pad=oldPad
+global.matchMedia=oldMatch;window.localStorage=oldWindowStorage;screenControlsChoice=null
+console.log('PASS device-local screen controls, persistent off/on, touch capture, independent fingers, cancel/lost capture, safe redraw and desktop default')
+
 // Footfalls are made by actual displacement, not held movement keys.
 {
  const flush=()=>ended.splice(0).forEach(n=>n.onended())
@@ -187,6 +217,29 @@ console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute,
  toggleVolume('music');assert.equal(music.volume,.24);
  music=oldMusic;global.localStorage.setItem=oldStorage;
  console.log('PASS persisted independent audio sliders, immediate playback/gain, mute and no redraw while dragging')
+}
+// Short-landscape controls and modal CSS use separate rails and predictable rows.
+{
+ const css=fs.readFileSync('public/game.css','utf8')
+ for(const needle of ['#ui.view-main .title{left:auto','grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:44px','grid-column:span 2','min-height:44px','grid-template-rows:auto minmax(0,1fr) auto','touch-action:pan-y'])assert.ok(css.includes(needle),needle)
+ const cap=(lo,v,hi)=>Math.max(lo,Math.min(v,hi))
+ for(const [W,H] of [[844,290],[844,390],[667,260],[579,240]]){
+  const titleH=3*44+2*6, titleY=56+(H-25-56-titleH)/2
+  assert.ok(titleY>=56&&titleY+titleH<=H-25)
+  const titleX=W-12-Math.min(W*.48,330);assert.ok(titleX>W*.4)
+  const pad=cap(76,H*.35,124),padY=H-pad-8,ctrlW=cap(200,W*.28,250),ctrlY=H-6-3*44-2*4
+  assert.ok(padY>=100&&ctrlY>=50,'bottom controls clear top rails')
+  assert.ok((ctrlW-3*4)/4>=44,'44px action targets')
+  assert.ok(W-ctrlW-6>W/2+20&&pad+8<W/2-20,'clear player centre')
+  // 4px outer inset + 44px sticky head + 2px border on each side.
+  const bodyH=H-8-44-4,lootRowsH=bodyH-8-38-8-cap(32,H*.24,90)
+  assert.ok(lootRowsH>44,'at least one scrollable slot row at shortest height')
+ }
+ const oldView=view,oldMenu=menu,oldCV=cv;cv=mock;view='ship';menu='';drawUI();
+ assert.equal(mock.className,'view-ship');assert.ok(mock.innerHTML.includes('ship-stations'))
+ view='main';drawUI();assert.ok(mock.className.includes('view-main'));assert.ok(mock.innerHTML.includes('version'))
+ view=oldView;menu=oldMenu;drawUI();cv=oldCV;
+ console.log('PASS mobile CSS/DOM layout geometry at 844×290/390, 667×260 and 579×240; central view and scrollable loot')
 }
 console.log('PASS 250 items, menus, loss, safe, 10 story sectors, all 45 weapons')
 
@@ -280,6 +333,17 @@ assert.equal(riverDepth(riverX(bridges[0]+142),bridges[0]+142,0),2);
  assert.ok(imgs.includes(crateArt(crateVariant(r.boxes[0]))));assert.ok(imgs.includes(crateArt(crateVariant(r.boxes[1]))));assert.ok(imgs.includes(reliefTiles.get(sampleHill)))
  const cachedHill=reliefTiles.get(sampleHill);paint(2);assert.equal(reliefTiles.get(sampleHill),cachedHill);assert.ok(!painted.includes('◆'));assert.ok(!fills.includes('#c3d6ff'))
  painted.length=0;global.innerWidth=390;global.innerHeight=844;r.x=hut.x;r.y=hut.y;paint(2);assert.ok(!painted.includes('СКЛАД'));assert.ok(!painted.includes('◆'));assert.ok(cv.height>820)
+ // Mobile backing follows the safe CSS viewport, not outer browser dimensions; aiming shares the same geometry.
+ global.innerWidth=1920;global.innerHeight=1080
+ for(const [vw,vh] of [[844,290],[844,390],[667,260],[1920,1080]]){
+  cv.getBoundingClientRect=()=>({left:35,top:8,width:vw,height:vh})
+  paint(3);assert.equal(cv.width,820);assert.equal(cv.height,Math.round(820*vh/vw));assert.equal(compactCanvas,vh<=520)
+  const origin=quickOrigin(),v=aimVector(origin.x,origin.y)
+  assert.ok(Math.abs(v.x)<1e-8&&Math.abs(v.y)<1e-8,JSON.stringify(v))
+  const shown=big;big=true;paint(3);big=shown
+ }
+ delete cv.getBoundingClientRect
+ console.log('PASS safe mobile viewport canvas, HUD, expanded map and consistent aiming origin')
  // Border is visual only, uses the same fixed bounds for all sides and caches the stitched view.
  const beforeEdge=JSON.stringify(r),oldEdgeSize=[W,H];imgs.length=0
  edgeCache.clear();edgeView=null
@@ -746,5 +810,30 @@ s.device={code:'<img onerror=alert(1)>',expires:Math.floor(Date.now()/1000)+600}
 failed=true;assert.match(panel(),/data-a="device-code"[^>]*disabled/);
 online=false;assert.ok(!panel().includes('Вход на другом устройстве'));
 console.log('PASS device settings: secure code display, expiry, no saved secret, failed-save gate, offline hiding');
-clearTimeout(timer)
+assert.deepEqual(viewportMetrics({width:852.8,height:313.9,offsetTop:2.6,offsetLeft:0,scale:1},999,999),{width:852,height:313,left:0,top:3})
+assert.equal(viewportMetrics({width:500,height:300,scale:1.6},999,999),null)
+assert.deepEqual(viewportMetrics(null,820,360),{width:820,height:360,left:0,top:0})
+assert.equal(viewportMetrics(null,0,0),null)
+const oldFullDoc=document.documentElement,navDesc=Object.getOwnPropertyDescriptor(globalThis,'navigator'),oldFullscreenMatch=global.matchMedia;
+(async()=>{
+ try{
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Mozilla/5.0 (iPhone)',standalone:false}})
+  global.matchMedia=()=>({matches:false})
+  document.documentElement={};menu='Настройки';view='main';r=null;busy=false;
+  await click('full');assert.equal(menu,'Полный экран');assert.match(panel(),/На экран Домой/);assert.match(panel(),/Вход на другом устройстве/)
+  click('full-back');assert.equal(menu,'Настройки')
+  let requested=0;document.documentElement={requestFullscreen(){requested++;return Promise.resolve()}}
+  await click('full');assert.equal(requested,1);assert.equal(menu,'Настройки')
+  document.documentElement={requestFullscreen(){return Promise.reject(Error('denied'))}}
+  await click('full');assert.equal(menu,'Полный экран');click('close');assert.equal(menu,'Настройки')
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'iPhone',standalone:true}})
+  document.documentElement={requestFullscreen(){throw Error('must not call')}}
+  await click('full');assert.equal(menu,'Настройки')
+  console.log('PASS viewport follows visible dimensions, accessible pinch not overridden; iPhone fallback, same-profile help, native fullscreen and rejection, standalone no-op prevention')
+ }finally{
+  document.documentElement=oldFullDoc;global.matchMedia=oldFullscreenMatch
+  if(navDesc)Object.defineProperty(globalThis,'navigator',navDesc);else delete globalThis.navigator
+  clearTimeout(timer)
+ }
+})().catch(err=>{console.error(err);process.exitCode=1})
 })();`)

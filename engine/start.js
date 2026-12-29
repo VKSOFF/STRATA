@@ -284,6 +284,28 @@ function watchForUpdate(){
  const interval=setInterval(check,45000)
  document.addEventListener('visibilitychange',check)
 }
+let resetPointerInput=()=>{}
+// Dynamic mobile viewport sizing. Keep accessible pinch zoom independent from game layout.
+function viewportMetrics(v,width,height){
+ if(v&&Number.isFinite(v.scale)&&Math.abs(v.scale-1)>.02)return null
+ const w=Math.floor(v?.width||width),h=Math.floor(v?.height||height)
+ if(!(w>0&&h>0))return null
+ return {width:w,height:h,left:Math.round(v?.offsetLeft||0),top:Math.round(v?.offsetTop||0)}
+}
+function sizeGameViewport(){
+ const v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight),style=document.documentElement?.style
+ if(!v||!style?.setProperty)return
+ for(const [key,value] of Object.entries(v))style.setProperty('--viewport-'+key,value+'px')
+}
+function watchGameViewport(){
+ sizeGameViewport()
+ window.addEventListener('resize',sizeGameViewport,{passive:true})
+ window.visualViewport?.addEventListener('resize',sizeGameViewport,{passive:true})
+ window.visualViewport?.addEventListener('scroll',sizeGameViewport,{passive:true})
+ document.addEventListener('fullscreenchange',sizeGameViewport)
+ document.addEventListener('webkitfullscreenchange',sizeGameViewport)
+}
+
 function inputs(){
  const hold={}
  const cancelHold=()=>{for(const k of Object.keys(hold)){clearTimeout(hold[k].timer);delete hold[k]}}
@@ -340,39 +362,55 @@ function inputs(){
   const command=e.target.closest('button')?.dataset.a
   if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
- let padPointer=null,firePointer=null,crouchPointer=null;
+ let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
+ const capture=(element,id)=>{try{element?.setPointerCapture?.(id)}catch{}};
+ const release=(element,id)=>{try{if(id!=null&&element?.hasPointerCapture?.(id))element.releasePointerCapture(id)}catch{}};
+ resetPointerInput=()=>{
+  const pointers=[[padElement,padPointer],[fireElement,firePointer],[crouchElement,crouchPointer]]
+  padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
+  stick={};fire=false;keys.KeyC=false
+  for(const [element,id] of pointers)release(element,id)
+ };
  function pointer(e){
   if(e.pointerId===padPointer){
-   const a=closest(e,'.pad')?.getBoundingClientRect();
-   if(a?.width&&a.height)stick={x:2*(e.clientX-a.left)/a.width-1,y:2*(e.clientY-a.top)/a.height-1};
-  }else if(view==='raid'&&!menu&&e.target===cv&&e.pointerType==='mouse'){
+   const a=padElement?.getBoundingClientRect();
+   if(a?.width&&a.height){
+    const x=2*(e.clientX-a.left)/a.width-1,y=2*(e.clientY-a.top)/a.height-1,n=Math.max(1,Math.hypot(x,y))
+    stick={x:x/n,y:y/n}
+   }
+  }else if(view==='raid'&&!menu&&!quickMenu&&e.target===cv&&e.pointerType==='mouse'){
    mouse={on:true,clientX:e.clientX,clientY:e.clientY};
   }
  }
  window.addEventListener('pointerdown',e=>{
   unlockAudio();
-  if(view!=='raid'||menu||quickMenu)return;
-  if(!fire)firePointer=null;
-  const pad=closest(e,'.pad'),k=closest(e,'button')?.dataset.a;
-  if(pad&&padPointer===null){padPointer=e.pointerId;pad.setPointerCapture?.(e.pointerId);if(e.pointerType!=='mouse')mouse={}}
-  if((e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
+  if((view!=='raid'&&view!=='ship')||menu||quickMenu)return;
+  if(!fire&&firePointer!=null){const old=firePointer,element=fireElement;firePointer=null;fireElement=null;release(element,old)}
+  const pad=closest(e,'.pad'),button=closest(e,'button'),k=button?.dataset.a;
+  if(pad&&padPointer===null){
+   padPointer=e.pointerId;padElement=pad;capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
+   e.preventDefault?.();
+  }
+  if(view==='raid'&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
    if(firePointer===null){
-    firePointer=e.pointerId;fire=true;
+    firePointer=e.pointerId;fireElement=k==='KeyJ'?button:cv;capture(fireElement,firePointer);fire=true;
     if(k==='KeyJ'||e.pointerType!=='mouse')mouse={};
+    e.preventDefault?.();
    }
   }
-  if(k==='KeyC'&&crouchPointer===null){crouchPointer=e.pointerId;keys.KeyC=true}
+  if(view==='raid'&&k==='KeyC'&&crouchPointer===null){crouchPointer=e.pointerId;crouchElement=button;capture(button,crouchPointer);keys.KeyC=true;e.preventDefault?.()}
   pointer(e);
- });
+ },{passive:false});
  window.addEventListener('pointermove',pointer);
- function up(e){
-  if(e.pointerId===padPointer){padPointer=null;stick={}}
-  if(e.pointerId===firePointer&&(e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){firePointer=null;fire=false}
-  if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
+ function up(e,cancel=false){
+  if(e.pointerId===padPointer){const element=padElement;padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
+  if(e.pointerId===firePointer&&(cancel||e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){const element=fireElement;firePointer=null;fireElement=null;fire=false;release(element,e.pointerId)}
+  if(e.pointerId===crouchPointer){const element=crouchElement;crouchPointer=null;crouchElement=null;keys.KeyC=false;release(element,e.pointerId)}
  }
- window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
- window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
+ window.addEventListener('pointerup',up);window.addEventListener('pointercancel',e=>up(e,true));window.addEventListener('lostpointercapture',e=>up(e,true),true);
+ window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';resetPointerInput();keys={};mouse={};if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
+ document.addEventListener?.('visibilitychange',()=>{if(document.hidden){cancelHold();resetPointerInput();keys={};mouse={}}})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 function showConnectError(error){
@@ -392,6 +430,7 @@ function showConnectError(error){
  },{once:true}))
 }
 async function start(){
+ watchGameViewport()
  $('#root').innerHTML='<div id="wall"></div><canvas></canvas><div id="ui"></div><div id="toast">STRATA　 /　 Связь с кораблём…</div>'
  cv=$('canvas');c=cv.getContext('2d',{willReadFrequently:true})
  music=new Audio(url('strata.mp3'));music.loop=true;music.volume=0

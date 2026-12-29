@@ -20,7 +20,11 @@ const WORLD_ZOOM=.87
 const groundTilt=()=>expandedWorld()?.79:1
 const aimHeight=()=>expandedWorld()?18:23
 const mapMeters=d=>Math.round(d/(expandedWorld()?4.8:10))
-let media={},actor,atlas,cv,c,w,h,cx,cy
+let media={},actor,atlas,cv,c,w,h,cx,cy,compactCanvas=false
+function canvasViewport(){
+ const b=cv?.getBoundingClientRect?.(),width=b?.width||cv?.clientWidth||innerWidth,height=b?.height||cv?.clientHeight||innerHeight
+ return {width:Math.max(1,width),height:Math.max(1,height)}
+}
 function rect(x,y,l,b,col){c.fillStyle=col;c.fillRect(x,y,l,b)}
 function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)}
 function label(str,x,y,col=white,size=12,align='left'){
@@ -435,19 +439,19 @@ function mapHUD(){
  const portrait=h>w,wide=h<330,ratio=H/W
  const legendHeight=portrait?68:48,sideWidth=wide?115:0
  if(big)rect(0,0,w,h,'#090d20e0')
- const a=big?Math.min(w*.82,Math.max(28,h-24-(wide?0:legendHeight))/ratio):portrait?166:156,b=a*ratio
- const x=big?(w-a-sideWidth)/2:w-a-13,y=big?Math.max(12,(h-b-(wide?0:legendHeight))/2):14
+ const a=big?Math.min(w*.82,Math.max(28,h-24-(wide?0:legendHeight))/ratio):compactCanvas?Math.min(96,Math.max(62,h*.28)):portrait?166:156,b=a*ratio
+ const x=big?(w-a-sideWidth)/2:w-a-13,y=big?Math.max(12,(h-b-(wide?0:legendHeight))/2):compactCanvas?7:14
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
  if(hasWater(r.z))for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
  if(expandedWorld()&&hasWater(r.z))for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
- for(const o of buildings)icon(o,'building',big?5:3)
- for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
- for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
- icon(home,'base',big?8:5);icon(secret,'gate',big?7:4);if(!r.log)icon(signal,'signal',big?7:4)
+ for(const o of buildings)icon(o,'building',big?5:compactCanvas?2.3:3)
+ for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:compactCanvas?1.9:2.6)
+ for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:compactCanvas?3:4):big?4:compactCanvas?2.2:2.8)
+ icon(home,'base',big?8:compactCanvas?3.7:5);icon(secret,'gate',big?7:compactCanvas?3:4);if(!r.log)icon(signal,'signal',big?7:compactCanvas?3:4)
  const v=mouse.on?aimVector(mouse.clientX,mouse.clientY):null,dir=v&&(v.x||v.y)?Math.atan2(v.y,v.x):Math.atan2(0,r.face||1)
- mapIcon('pilot',a*r.x/W,b*r.y/H,big?8:5.8,dir)
+ mapIcon('pilot',a*r.x/W,b*r.y/H,big?8:compactCanvas?4.7:5.8,dir)
  c.restore()
  if(big){
   const entries=[['pilot','Вы'],['base','База'],['gate','Шлюз'],['signal','Сигнал'],['building','Здание'],['loot','Тайник'],['enemy','Враг']]
@@ -566,7 +570,9 @@ function drawWorldEdge(x,y,width,height,zone){
 }
 function paint(t){
  if(view==='main')return
- w=820;h=Math.round(820*innerHeight/innerWidth)
+ const viewport=canvasViewport();w=820;h=Math.max(1,Math.round(w*viewport.height/viewport.width))
+ compactCanvas=viewport.width>viewport.height&&(viewport.height<=520||defaultScreenControls())
+
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
@@ -630,18 +636,42 @@ function paint(t){
  }
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
- let a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
- rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
- bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
- rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
- label(expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
- label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
+ const a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
+ const distances=r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м')
+ const sector=expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации'
+ const info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
+ const infoColor=ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
- label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
- bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
- label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
- let info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
- if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint,12,'center')}
+ if(compactCanvas){
+  // The canvas is already inset to the safe playable viewport by the shell.
+  // Keep the entire left/right rail and joystick free below the first 44 logical pixels.
+  rect(8,5,176,38,ink);label('♥ '+health()+'   ◈ '+r.armor+'   ✚ '+r.med+'   ◉ '+r.revive,15,17,white,12)
+  rect(15,21,162,4,'#352f4d');rect(15,21,162*clamp(health()/amt(maxhp),0,1),4,red)
+  rect(15,27,162,4,'#352f4d');rect(15,27,162*clamp(r.armor/Math.max(1,shield(r.g)),0,1),4,mint)
+  rect(15,33,162,4,'#352f4d');rect(15,33,162*clamp(r.st/strength(),0,1),4,gold)
+  rect(x-123,5,246,39,ink);label(maps[r.z]+' · '+clock(960-r.t),x,16,white,12,'center')
+  label(distances,x,29,r.log?mint:gold,11,'center')
+  label(sector,x,40,expandedWorld()?mint:gold,10,'center')
+  rect(x-108,h-35,216,31,ink)
+  const name=a.name.length>20?a.name.slice(0,19)+'…':a.name
+  label(name+' · '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'  ✹'+r.bombs,x,h-23,white,12,'center')
+  rect(x-72,h-20,144,3,'#352f4d');rect(x-72,h-20,144*clamp(a.clip?r.mag[i]/a.clip:1,0,1),3,gold)
+  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+' · '+weight().toFixed(1)+' кг · '+r.mods.length+' мод.',x,h-7,white,11,'center')
+  if(info&&!big){
+   const text=info.length>38?info.slice(0,37)+'…':info,py=Math.min(h-58,y+40)
+   rect(x-108,py,216,19,ink);label(text,x,py+13,infoColor,12,'center')
+  }
+ }else{
+  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
+  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
+  rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
+  label(sector,x,60,expandedWorld()?mint:gold,10,'center')
+  label(distances,x,45,r.log?mint:gold,11,'center')
+  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
+  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
+  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
+  if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,infoColor,12,'center')}
+ }
  mapHUD()
 }
 

@@ -1,4 +1,4 @@
-window.STRATA_BUILD={"version":"0.9.13","build":"495c0bcb132c6e7afd26"};
+window.STRATA_BUILD={"version":"0.9.14","build":"4d0b3c63ee286527fbc7"};
 /* STRATA : field equipment. Original 32 px sprites, built once per variant.
    No browser canvas, image imports or third-party assets are required. */
 (()=>{
@@ -1886,7 +1886,11 @@ const WORLD_ZOOM=.87
 const groundTilt=()=>expandedWorld()?.79:1
 const aimHeight=()=>expandedWorld()?18:23
 const mapMeters=d=>Math.round(d/(expandedWorld()?4.8:10))
-let media={},actor,atlas,cv,c,w,h,cx,cy
+let media={},actor,atlas,cv,c,w,h,cx,cy,compactCanvas=false
+function canvasViewport(){
+ const b=cv?.getBoundingClientRect?.(),width=b?.width||cv?.clientWidth||innerWidth,height=b?.height||cv?.clientHeight||innerHeight
+ return {width:Math.max(1,width),height:Math.max(1,height)}
+}
 function rect(x,y,l,b,col){c.fillStyle=col;c.fillRect(x,y,l,b)}
 function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)}
 function label(str,x,y,col=white,size=12,align='left'){
@@ -2301,19 +2305,19 @@ function mapHUD(){
  const portrait=h>w,wide=h<330,ratio=H/W
  const legendHeight=portrait?68:48,sideWidth=wide?115:0
  if(big)rect(0,0,w,h,'#090d20e0')
- const a=big?Math.min(w*.82,Math.max(28,h-24-(wide?0:legendHeight))/ratio):portrait?166:156,b=a*ratio
- const x=big?(w-a-sideWidth)/2:w-a-13,y=big?Math.max(12,(h-b-(wide?0:legendHeight))/2):14
+ const a=big?Math.min(w*.82,Math.max(28,h-24-(wide?0:legendHeight))/ratio):compactCanvas?Math.min(96,Math.max(62,h*.28)):portrait?166:156,b=a*ratio
+ const x=big?(w-a-sideWidth)/2:w-a-13,y=big?Math.max(12,(h-b-(wide?0:legendHeight))/2):compactCanvas?7:14
  rect(x-3,y-3,a+6,b+6,ink);rect(x,y,a,b,'#224150');c.save();c.translate(x,y)
  for(let i=1;i<6;i++){rect(a*i/6,0,1,b,'#ffffff14');rect(0,b*i/6,a,1,'#ffffff14')}
  const icon=(o,kind,size)=>mapIcon(kind,a*o.x/W,b*o.y/H,size)
  if(hasWater(r.z))for(let y=0;y<H;y+=20)circle(a*riverX(y)/W,b*y/H,a*riverWidth()/W,'#44789b',true)
  if(expandedWorld()&&hasWater(r.z))for(const y of bridges)rect(a*(riverX(y)-bridgeHalf)/W,b*y/H-1,a*bridgeHalf*2/W,2,'#b1aa94')
- for(const o of buildings)icon(o,'building',big?5:3)
- for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:2.6)
- for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:4):big?4:2.8)
- icon(home,'base',big?8:5);icon(secret,'gate',big?7:4);if(!r.log)icon(signal,'signal',big?7:4)
+ for(const o of buildings)icon(o,'building',big?5:compactCanvas?2.3:3)
+ for(const o of r.boxes)if(o.k!==15&&o.mapSeen)icon(o,'loot',big?4:compactCanvas?1.9:2.6)
+ for(const e of r.foes)if(e.hp>0&&(perk(13)||dist(r,e)<(hot(20)?480:244)||e.k>=4))icon(e,'enemy',e.k>=4?(big?6:compactCanvas?3:4):big?4:compactCanvas?2.2:2.8)
+ icon(home,'base',big?8:compactCanvas?3.7:5);icon(secret,'gate',big?7:compactCanvas?3:4);if(!r.log)icon(signal,'signal',big?7:compactCanvas?3:4)
  const v=mouse.on?aimVector(mouse.clientX,mouse.clientY):null,dir=v&&(v.x||v.y)?Math.atan2(v.y,v.x):Math.atan2(0,r.face||1)
- mapIcon('pilot',a*r.x/W,b*r.y/H,big?8:5.8,dir)
+ mapIcon('pilot',a*r.x/W,b*r.y/H,big?8:compactCanvas?4.7:5.8,dir)
  c.restore()
  if(big){
   const entries=[['pilot','Вы'],['base','База'],['gate','Шлюз'],['signal','Сигнал'],['building','Здание'],['loot','Тайник'],['enemy','Враг']]
@@ -2432,7 +2436,9 @@ function drawWorldEdge(x,y,width,height,zone){
 }
 function paint(t){
  if(view==='main')return
- w=820;h=Math.round(820*innerHeight/innerWidth)
+ const viewport=canvasViewport();w=820;h=Math.max(1,Math.round(w*viewport.height/viewport.width))
+ compactCanvas=viewport.width>viewport.height&&(viewport.height<=520||defaultScreenControls())
+
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
@@ -2496,23 +2502,61 @@ function paint(t){
  }
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
- let a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
- rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
- bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
- rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
- label(expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации',x,60,expandedWorld()?mint:gold,10,'center')
- label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м'),x,45,r.log?mint:gold,11,'center')
+ const a=weapon(),i=weaponId(),L=nearby(),ex=exitPoint(),x=w/2,y=h/2
+ const distances=r.log?'Вернитесь к кораблю':('◆ Сигнал   '+mapMeters(dist(r,signal))+' м   ·   ▲ Взлёт   '+mapMeters(dist(r,home))+' м')
+ const sector=expandedWorld()?(r.world===4?'Экспедиция · 1 × 1 км':r.world===3?'Новый сектор · 1 × 1 км':'Расширенный сектор · 1 × 1 км'):'Старая карта · новая после эвакуации'
+ const info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
+ const infoColor=ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint
  let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-aimHeight()*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM*tilt,5,white)
- label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
- bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
- label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
- let info=r.extract?'Взлёт через '+Math.ceil(r.extract):ex&&(!L||dist(L,r)>=36)?extractionHint(ex):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':''
- if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,ex&&(r.extractLock===exitId(ex)||enemiesAtExit(exitId(ex)))?gold:mint,12,'center')}
+ if(compactCanvas){
+  // The canvas is already inset to the safe playable viewport by the shell.
+  // Keep the entire left/right rail and joystick free below the first 44 logical pixels.
+  rect(8,5,176,38,ink);label('♥ '+health()+'   ◈ '+r.armor+'   ✚ '+r.med+'   ◉ '+r.revive,15,17,white,12)
+  rect(15,21,162,4,'#352f4d');rect(15,21,162*clamp(health()/amt(maxhp),0,1),4,red)
+  rect(15,27,162,4,'#352f4d');rect(15,27,162*clamp(r.armor/Math.max(1,shield(r.g)),0,1),4,mint)
+  rect(15,33,162,4,'#352f4d');rect(15,33,162*clamp(r.st/strength(),0,1),4,gold)
+  rect(x-123,5,246,39,ink);label(maps[r.z]+' · '+clock(960-r.t),x,16,white,12,'center')
+  label(distances,x,29,r.log?mint:gold,11,'center')
+  label(sector,x,40,expandedWorld()?mint:gold,10,'center')
+  rect(x-108,h-35,216,31,ink)
+  const name=a.name.length>20?a.name.slice(0,19)+'…':a.name
+  label(name+' · '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'  ✹'+r.bombs,x,h-23,white,12,'center')
+  rect(x-72,h-20,144,3,'#352f4d');rect(x-72,h-20,144*clamp(a.clip?r.mag[i]/a.clip:1,0,1),3,gold)
+  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+' · '+weight().toFixed(1)+' кг · '+r.mods.length+' мод.',x,h-7,white,11,'center')
+  if(info&&!big){
+   const text=info.length>38?info.slice(0,37)+'…':info,py=Math.min(h-58,y+40)
+   rect(x-108,py,216,19,ink);label(text,x,py+13,infoColor,12,'center')
+  }
+ }else{
+  rect(12,12,193,63,ink);label('♥  '+health()+'     ◈  '+r.armor+'     ✚  '+r.med+'     ◉  '+r.revive,21,30)
+  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
+  rect(x-136,12,272,54,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
+  label(sector,x,60,expandedWorld()?mint:gold,10,'center')
+  label(distances,x,45,r.log?mint:gold,11,'center')
+  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'Ближний бой')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
+  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
+  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
+  if(info&&!big){rect(x-155,y+22,310,25,ink);label(info,x,y+39,infoColor,12,'center')}
+ }
  mapHUD()
 }
 
 
-const touch=matchMedia('(pointer:coarse)').matches,B=(a,l,cl='',off=false)=>`<button data-a="${a}" class="${cl}" ${off?'disabled':''}>${l}</button>`,P=(a,l,off=false)=>B(a,l,'primary',off),row=(...a)=>'<div class="row">'+a.join('')+'</div>',grid=a=>'<div class="grid">'+a.join('')+'</div>',openBtn=(m,l=m)=>B('open:'+m,l),wallet=()=>`<b>${money(p.cash)} STR</b>　<em>⬡ ${p.tokens}</em>`
+const B=(a,l,cl='',off=false)=>`<button data-a="${a}" class="${cl}" ${off?'disabled':''}>${l}</button>`,P=(a,l,off=false)=>B(a,l,'primary',off),row=(...a)=>'<div class="row">'+a.join('')+'</div>',grid=a=>'<div class="grid">'+a.join('')+'</div>',openBtn=(m,l=m)=>B('open:'+m,l),wallet=()=>`<b>${money(p.cash)} STR</b>　<em>⬡ ${p.tokens}</em>`
+// Input layout belongs to this browser/device, not the synchronized game save.
+const screenControlsKey='strata-screen-controls-v1'
+function readScreenControlsChoice(){
+ try{const stored=window.localStorage?.getItem(screenControlsKey);if(stored==='1'||stored==='0')return stored==='1'}catch{}
+ return null
+}
+let screenControlsChoice=readScreenControlsChoice()
+function defaultScreenControls(){return matchMedia('(pointer:coarse)').matches||(!matchMedia('(pointer:fine)').matches&&(window.navigator?.maxTouchPoints||0)>0)}
+function screenControlsEnabled(){return screenControlsChoice??defaultScreenControls()}
+function toggleScreenControls(){
+ screenControlsChoice=!screenControlsEnabled()
+ try{window.localStorage?.setItem(screenControlsKey,screenControlsChoice?'1':'0')}catch{}
+}
+const joystick=()=>'<div class="pad" aria-label="Джойстик движения">✥</div>'
 const slots={gun:'Основное',alt:'Запасное',round:'Боезапас',bomb:'Гранаты',armor:'Костюм',bag:'Рюкзак',safe:'Сейф',...Object.fromEntries(mods.map((v,i)=>['m'+i,v]))}
 function salvage(i){
  const d=D[i];if(d.q===4)return null
@@ -2777,15 +2821,17 @@ function refreshContractPanel(now=Date.now()){
 }
 const stations=[['Контракты',15,22],['Верстак',23,51],['Биржа',50,24],['Склад',81,40],['Таланты',85,68],['Архив',54,85]]
 function drawUI(){
+ resetPointerInput()
  if(menu||view!=='raid')quickMenu=''
  keys={};stick={};mouse={};fire=false
  document.body.className=view==='raid'&&!menu?'cross':''
  $('#wall').style.backgroundImage='url("'+media[view==='ship'?'cabin':'dawn'].src+'")'
  $('#wall').style.display=view==='raid'?'none':'block';cv.style.display=view==='main'?'none':'block'
  let top=`<div class="corner">${B('sound',volumePercent('music')?'♫ Вкл':'♫ Выкл')}${B('full','⛶')}${openBtn('Справка','?')}</div>`
- let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div>`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'<div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>':`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(touch||p.pad?`<div class="pad">✥</div><div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+ let html=view==='main'?top+`<div class="title">${P('play',r?'В рейд  ›':'На корабль  ›')}${openBtn('Профиль')+openBtn('Настройки')+openBtn('Справка','Как играть')}</div><div class="version">СЕВЕРНЫЙ ПРЕДЕЛ　 /　 ${window.STRATA_BUILD?.version||'0.9'}</div>`:view==='ship'?`<div class="top">${B('main','☰')}${openBtn('Профиль','Ур. '+p.level)} ${wallet()}</div><div class="corner">${openBtn('Настройки','⚙')+openBtn('Справка','?')+P('open:Высадка','В рейд  ›')}</div><div class="ship-stations">`+stations.map(([m,x,y])=>`<button class="loc" data-a="open:${m}" style="left:${x}%;top:${y}%">${m}</button>`).join('')+'</div><div class="foot">WASD　·　E у станции　 /　 Нажми на название для доступа</div>'+(screenControlsEnabled()?joystick():''):`<div class="hud">${B('pause','Ⅱ')+openBtn('Груз','Груз')+B('KeyM','Карта')+B('quick:medical',healingLabel()+' · '+medicineLabel(),'heal-hud')+(r?.optionsHidden&&r.options?.length?B('resume-resonance','◆ Резонанс','resonance-ready'):'')}</div><div class="weapon-switch" aria-label="Быстрый выбор">${quickButtons()}</div>${quickPanel()}`+(screenControlsEnabled()?`${joystick()}<div class="controls">${['F Свет','C Сесть','H Лечить','G Бомба','Q Смена','R Заряд','V Рывок','Space Прыг','J Огонь','E Взять'].map(k=>B(k[0]==='Q'?'quick:weapon':k[0]==='H'?'quick:medical':'Key'+k.split(' ')[0],k.split(' ')[1],k[0]==='J'?'primary':'')).join('')}</div>`:'<div class="foot">E взять　 Удерживай Q / H: выбор　 Tab груз</div>')
+
  if(menu)html+=`<div class="shade"><section class="panel${inspectMenu()?' with-inspector':''}${menu==='Контейнер'?' container-window':''}"><div class="head"><strong>${menu}</strong>${wallet()}${view==='raid'&&menu!=='Пауза'?B('pause','Ⅱ','raid-pause-button'):''}${menu==='Резонанс'?B('hide-resonance','✕'):B('close','✕')}</div><div class="panel-body"><div class="content">${panel()}</div>${inspectMenu()?`<aside class="inspector ${D[s.id]&&!s.inspectorHidden?'is-open':''}">${inspector()}</aside>`:''}</div></section></div>`
- $('#ui').innerHTML=html
+ const ui=$('#ui');ui.className='view-'+view+(quickMenu&&!menu?' quick-open':'');ui.innerHTML=html
 }
 function audioSettings(){
  return '<div class="audio-settings">'+[['music','Музыка'],['fx','Звуковые эффекты']].map(([kind,title])=>{
@@ -2801,7 +2847,9 @@ function panel(){
  <p>2. Для эвакуации найди зелёный круг на карте. Очисти его от врагов, нажми E и оставайся внутри до взлёта. Попадание прерывает отсчёт: выйди из круга, вернись и нажми E заново. Для открытия следующего сектора забери жёлтый сигнал. Фиолетовый шлюз требует ключ.</p>
  <p>3. За 16 минут надо покинуть сектор. При гибели пропадут груз и свой комплект. Сейф спасает выбранные стопки, кроме легендарных. Патрули учащаются. Усиления сгорают после вылета, таланты остаются.</p>
  <h3>Управление</h3><p>WASD — движение · Shift — бег · C — крадучись · V — рывок · пробел — прыжок · ЛКМ — огонь по курсору · J — по ближайшей цели · R — зарядить · Q — сменить оружие · G — граната · H — аптечка · F — свет · Tab — груз и здоровье · M — карта · Esc — закрыть окно, на чистом экране пауза.</p>На телефоне используй левый круг и удерживай «Огонь». На корабле нажимай названия станций. В открытых панелях рейд продолжается; остановить его можно только явной паузой.`
- case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(touch||p.pad?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
+ case 'Полный экран':return fullscreenHelpPanel()
+ case 'Настройки':return audioSettings()+grid([B('auto','Автозарядка · '+(p.auto===false?'выкл':'вкл')),B('pad','Экранные кнопки · '+(screenControlsEnabled()?'вкл':'выкл')),B('full','Во весь экран')])+'<p>'+statusText()+'</p>'+devicePanel()
+
  case 'Профиль':return `<h2>${p.tag}　 /　 Уровень ${p.level}</h2>${p.xp} из ${100*p.level} опыта · Цикл ${p.cycle+1} · ${statusText()}${grid(p.stats.map((v,j)=>'<div class="tile">'+['Вылеты','Возвраты','Победы в бою','Груз','Боссы'][j]+' <b>'+v+'</b></div>'))}<h3>Рейтинг пилотов</h3>${net.top.map(a=>a.tag+'　'+a.score).join('<br>')||'Пока нет записей'}<p>Новый цикл обнуляет имущество, уровни и сектора, добавляет энергию талантов до +3. Доступен после финала.</p>${B('reset',s.reset?'Подтвердить сброс':'Новый цикл','warn',!!r||!p.logs.includes(245))}`
  case 'Пауза':return '<h3>Рейд на паузе</h3><p>Открытие другой панели возобновит рейд.</p>'+row(P('close','Продолжить'),openBtn('Груз'),openBtn('Справка'),openBtn('Настройки'),B('main','Сохранить и выйти'),B('fail',s.fail?'Точно бросить груз?':'Сдаться','warn'))
  case 'Итоги':return result+P('close','На корабль')
@@ -2844,15 +2892,41 @@ function devicePanel(){
  (failed?'<p class="warn">Сохранение не синхронизировано. Сначала восстанови связь с сервером.</p>':r?'<p>Код доступен после завершения рейда.</p>':'')+
  (s.deviceMessage?'<p role="status">'+s.deviceMessage+'</p>':'')
 }
+const isStandalone=()=>Boolean(globalThis.navigator?.standalone||matchMedia('(display-mode: standalone)').matches)
+const appleMobile=()=>{const n=globalThis.navigator;return /iPhone|iPad|iPod/i.test(n?.userAgent||'')||n?.platform==='MacIntel'&&n?.maxTouchPoints>1}
+let fullscreenReturn=''
+function fullscreenHelp(){
+ fullscreenReturn=menu;menu='Полный экран';s={};drawUI()
+}
+function fullscreenHelpPanel(){
+ const apple=appleMobile()
+ return '<section class="fullscreen-help"><h3>Игра без панели браузера</h3>'+
+ (apple?'<p>На iPhone Safari не позволяет обычной веб-игре самой скрыть адресную строку. Можно открыть STRATA отдельным веб-приложением:</p><ol><li>Закончи рейд и сохрани прогресс.</li><li>В Safari нажми «Поделиться» (квадрат со стрелкой вверх).</li><li>Выбери «На экран Домой». Если есть «Открывать как веб-приложение», включи.</li><li>Нажми «Добавить». Открой STRATA с экрана Домой и поверни телефон горизонтально.</li></ol><p>Если приложение попросит вход, получи в старой авторизованной вкладке новый код в «Настройки → Вход на другом устройстве» и введи его туда. Это тот же профиль. Закончив перенос, закрой прежнюю игру, не играй в двух окнах одновременно.</p>':
+ '<p>Браузер не разрешил полноэкранный режим. Попробуй его стандартную команду полноэкранного режима или «Установить приложение» / «Добавить на главный экран», если доступно. Если отдельное приложение попросит вход, используй одноразовый код устройства из текущего авторизованного профиля.</p>')+
+ P('full-back','Понятно')+'</section>'
+}
+async function toggleFullscreen(){
+ if(isStandalone()){tell('STRATA уже открыта отдельным веб-приложением');return}
+ try{
+  const element=document.fullscreenElement||document.webkitFullscreenElement
+  const exit=document.exitFullscreen||document.webkitExitFullscreen
+  if(element&&typeof exit==='function'){await exit.call(document);return}
+  const root=document.documentElement,request=root?.requestFullscreen||root?.webkitRequestFullscreen
+  if(typeof request!=='function'||document.fullscreenEnabled===false&&document.webkitFullscreenEnabled!==true){fullscreenHelp();return}
+  await request.call(root)
+ }catch{fullscreenHelp()}
+}
 function click(cmd){
  let [a,b,v]=cmd.split(':'),j=+b,i=s.id,d=D[i],pos=$('.content')?.scrollTop||0,detailPos=$('.inspector')?.scrollTop||0
  if(a==='KeyWeapon'){if(view==='raid'&&!menu){selectWeapon(b);if(quickMenu)closeQuickMenu()}return}
  if(a==='quick')return setQuickMenu(b)
+ if(a==='pad'&&menu==='Настройки'){toggleScreenControls();drawUI();if($('.content'))$('.content').scrollTop=pos;return}
  if(a==='quick-close'){closeQuickMenu();return}
  if(a==='med-choice'){if(view==='raid'&&!menu&&quickMenu==='medical'){chooseMedicine(b==='legacy'?b:+b);closeQuickMenu()}return}
 
  if(a.startsWith('Key'))return act(a==='KeySpace'?'Space':a)
- if(a==='full'){try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('Полный экран недоступен'))}catch{}return}
+ if(a==='full')return toggleFullscreen()
+ if(menu==='Полный экран'&&(a==='full-back'||a==='close')){menu=fullscreenReturn;s={};drawUI();return}
  if(busy)return tell('Синхронизация…')
  if(a==='device-code')return menu==='Настройки'&&issueDeviceCode()
  if(a==='device-copy')return menu==='Настройки'&&copyDeviceCode()
@@ -2868,7 +2942,6 @@ function click(cmd){
  case 'close':if(menu==='Пауза')resumePause();else {menu='';s={};resumeRaidChoices()}break
  case 'fail':if(s.fail)return end(false,'Пилот оставил груз');s.fail=true;break
  case 'reset':if(s.reset&&p.logs.includes(245)){let cycle=p.cycle+1,tag=p.tag;p={...fresh(),cycle,tag};s={}}else s.reset=true;break
- case 'pad':p[a]=!p[a];break
  case 'fx':toggleVolume('fx');break
  case 'auto':p.auto=p.auto===false;break
  case 'sound':toggleVolume('music');break
@@ -3222,6 +3295,28 @@ function watchForUpdate(){
  const interval=setInterval(check,45000)
  document.addEventListener('visibilitychange',check)
 }
+let resetPointerInput=()=>{}
+// Dynamic mobile viewport sizing. Keep accessible pinch zoom independent from game layout.
+function viewportMetrics(v,width,height){
+ if(v&&Number.isFinite(v.scale)&&Math.abs(v.scale-1)>.02)return null
+ const w=Math.floor(v?.width||width),h=Math.floor(v?.height||height)
+ if(!(w>0&&h>0))return null
+ return {width:w,height:h,left:Math.round(v?.offsetLeft||0),top:Math.round(v?.offsetTop||0)}
+}
+function sizeGameViewport(){
+ const v=viewportMetrics(window.visualViewport,window.innerWidth,window.innerHeight),style=document.documentElement?.style
+ if(!v||!style?.setProperty)return
+ for(const [key,value] of Object.entries(v))style.setProperty('--viewport-'+key,value+'px')
+}
+function watchGameViewport(){
+ sizeGameViewport()
+ window.addEventListener('resize',sizeGameViewport,{passive:true})
+ window.visualViewport?.addEventListener('resize',sizeGameViewport,{passive:true})
+ window.visualViewport?.addEventListener('scroll',sizeGameViewport,{passive:true})
+ document.addEventListener('fullscreenchange',sizeGameViewport)
+ document.addEventListener('webkitfullscreenchange',sizeGameViewport)
+}
+
 function inputs(){
  const hold={}
  const cancelHold=()=>{for(const k of Object.keys(hold)){clearTimeout(hold[k].timer);delete hold[k]}}
@@ -3278,39 +3373,55 @@ function inputs(){
   const command=e.target.closest('button')?.dataset.a
   if(menu==='Контейнер'&&command?.startsWith('inspect:')){const [,side,id]=command.split(':');if(side==='box'||side==='bag')click((side==='box'?'take-box':'leave-box')+':item:'+id)}
  })
- let padPointer=null,firePointer=null,crouchPointer=null;
+ let padPointer=null,firePointer=null,crouchPointer=null,padElement=null,fireElement=null,crouchElement=null;
  const closest=(e,selector)=>e.target.closest?.(selector);
+ const capture=(element,id)=>{try{element?.setPointerCapture?.(id)}catch{}};
+ const release=(element,id)=>{try{if(id!=null&&element?.hasPointerCapture?.(id))element.releasePointerCapture(id)}catch{}};
+ resetPointerInput=()=>{
+  const pointers=[[padElement,padPointer],[fireElement,firePointer],[crouchElement,crouchPointer]]
+  padPointer=firePointer=crouchPointer=null;padElement=fireElement=crouchElement=null
+  stick={};fire=false;keys.KeyC=false
+  for(const [element,id] of pointers)release(element,id)
+ };
  function pointer(e){
   if(e.pointerId===padPointer){
-   const a=closest(e,'.pad')?.getBoundingClientRect();
-   if(a?.width&&a.height)stick={x:2*(e.clientX-a.left)/a.width-1,y:2*(e.clientY-a.top)/a.height-1};
-  }else if(view==='raid'&&!menu&&e.target===cv&&e.pointerType==='mouse'){
+   const a=padElement?.getBoundingClientRect();
+   if(a?.width&&a.height){
+    const x=2*(e.clientX-a.left)/a.width-1,y=2*(e.clientY-a.top)/a.height-1,n=Math.max(1,Math.hypot(x,y))
+    stick={x:x/n,y:y/n}
+   }
+  }else if(view==='raid'&&!menu&&!quickMenu&&e.target===cv&&e.pointerType==='mouse'){
    mouse={on:true,clientX:e.clientX,clientY:e.clientY};
   }
  }
  window.addEventListener('pointerdown',e=>{
   unlockAudio();
-  if(view!=='raid'||menu||quickMenu)return;
-  if(!fire)firePointer=null;
-  const pad=closest(e,'.pad'),k=closest(e,'button')?.dataset.a;
-  if(pad&&padPointer===null){padPointer=e.pointerId;pad.setPointerCapture?.(e.pointerId);if(e.pointerType!=='mouse')mouse={}}
-  if((e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
+  if((view!=='raid'&&view!=='ship')||menu||quickMenu)return;
+  if(!fire&&firePointer!=null){const old=firePointer,element=fireElement;firePointer=null;fireElement=null;release(element,old)}
+  const pad=closest(e,'.pad'),button=closest(e,'button'),k=button?.dataset.a;
+  if(pad&&padPointer===null){
+   padPointer=e.pointerId;padElement=pad;capture(pad,padPointer);if(e.pointerType!=='mouse')mouse={};
+   e.preventDefault?.();
+  }
+  if(view==='raid'&&(e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
    if(firePointer===null){
-    firePointer=e.pointerId;fire=true;
+    firePointer=e.pointerId;fireElement=k==='KeyJ'?button:cv;capture(fireElement,firePointer);fire=true;
     if(k==='KeyJ'||e.pointerType!=='mouse')mouse={};
+    e.preventDefault?.();
    }
   }
-  if(k==='KeyC'&&crouchPointer===null){crouchPointer=e.pointerId;keys.KeyC=true}
+  if(view==='raid'&&k==='KeyC'&&crouchPointer===null){crouchPointer=e.pointerId;crouchElement=button;capture(button,crouchPointer);keys.KeyC=true;e.preventDefault?.()}
   pointer(e);
- });
+ },{passive:false});
  window.addEventListener('pointermove',pointer);
- function up(e){
-  if(e.pointerId===padPointer){padPointer=null;stick={}}
-  if(e.pointerId===firePointer&&(e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){firePointer=null;fire=false}
-  if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
+ function up(e,cancel=false){
+  if(e.pointerId===padPointer){const element=padElement;padPointer=null;padElement=null;stick={};release(element,e.pointerId)}
+  if(e.pointerId===firePointer&&(cancel||e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){const element=fireElement;firePointer=null;fireElement=null;fire=false;release(element,e.pointerId)}
+  if(e.pointerId===crouchPointer){const element=crouchElement;crouchPointer=null;crouchElement=null;keys.KeyC=false;release(element,e.pointerId)}
  }
- window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
- window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
+ window.addEventListener('pointerup',up);window.addEventListener('pointercancel',e=>up(e,true));window.addEventListener('lostpointercapture',e=>up(e,true),true);
+ window.addEventListener('blur',()=>{cancelHold();const wasQuick=!!quickMenu;quickMenu='';resetPointerInput();keys={};mouse={};if(view==='raid'&&wasQuick){resumeRaidChoices();drawUI()}})
+ document.addEventListener?.('visibilitychange',()=>{if(document.hidden){cancelHold();resetPointerInput();keys={};mouse={}}})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 function showConnectError(error){
@@ -3330,6 +3441,7 @@ function showConnectError(error){
  },{once:true}))
 }
 async function start(){
+ watchGameViewport()
  $('#root').innerHTML='<div id="wall"></div><canvas></canvas><div id="ui"></div><div id="toast">STRATA　 /　 Связь с кораблём…</div>'
  cv=$('canvas');c=cv.getContext('2d',{willReadFrequently:true})
  music=new Audio(url('strata.mp3'));music.loop=true;music.volume=0
