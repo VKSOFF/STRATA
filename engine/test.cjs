@@ -10,10 +10,10 @@ music={paused:false};cv=mock;media.dawn=media.cabin={src:''}
 assert.equal(D.length,250);assert.equal(D[230].k,'key')
 for(let m of ['Профиль','Контракты','Склад','Биржа','Каталог','Верстак','Таланты','Архив','Справка','Настройки','Высадка'])click('open:'+m)
 click('open:Склад');click('off:gun');assert.equal(p.stock[2],1);click('item:2');click('equip:gun');assert.equal(p.gear.gun,2)
-launch(2);r.x=526;interact();assert.deepEqual(r.secure,[157]);end(false,'test');assert.equal(p.stock[157],10);assert.equal(p.gear.gun,undefined)
+launch(2);r.x=526;interact();assert.equal(menu,'Контейнер');click('inspect:box:157');click('transfer:take:1');click('close');assert.deepEqual(r.secure,[157]);end(false,'test');assert.equal(p.stock[157],10);assert.equal(p.gear.gun,undefined)
 for(let z=0;z<10;z++){
  p.zone=z;launch(z%2)
- r.foes=[];r.x=526;interact();if(z%2===0)assert.equal(r.g.gun,0)
+ r.foes=[];r.x=526;interact();click('inspect:box:'+(z%2===0?0:157));click('transfer:'+(z%2===0?'quick':'take')+':1');click('close');if(z%2===0)assert.equal(r.g.gun,0)
  Object.assign(r,signal);interact();assert.equal(r.log,true);assert.equal(menu,'Резонанс')
  click('mod:'+r.options[0]);Object.assign(r,home);interact()
  for(let n=0;n<550;n++)tick(1/60)
@@ -123,5 +123,42 @@ for(let z=0;z<10;z++){
  for(const a of [home,secret,signal,...r.boxes]){assert.equal(worldPenetration(a.x,a.y),0);assert.equal(cells[idx(a.x,a.y)],2,'Unreachable sector '+z)}
 }
 console.log('PASS stable player height, camera, cabin & world collision, four sides, roll tunnelling, slide and every sector objective/loot reachable');
+
+// River visual depth, standing/rocking containers, crouched gait and swimming.
+const ry=1100,rx=1520+155*Math.sin(ry*.005);
+assert.equal(riverDepth(rx,ry,0),2);assert.equal(riverDepth(rx+55,ry,0),1);
+assert.equal(riverDepth(rx+84,ry,5),1);assert.equal(riverDepth(rx+86,ry,0),0);
+assert.equal(riverDepth(rx,ry,6),0);assert.equal(boxEmergence(2),.06);assert.equal(boxEmergence(1),.15);
+let draws=[],rots=[],trans=[];
+c={save(){},restore(){},translate(...a){trans.push(a)},scale(){},rotate(a){rots.push(a)},fillRect(){},beginPath(){},ellipse(){},fill(){},drawImage(...a){draws.push(a)}};
+const boxImg={width:100,height:100},pos={x:rx,y:ry};waterContainer(boxImg,pos.x,pos.y,45,0,1);
+assert.equal(draws[0][4],15);assert.equal(rots[0],0);
+draws=[];rots=[];trans=[];waterContainer(boxImg,pos.x,pos.y,45,0,2);waterContainer(boxImg,pos.x,pos.y,45,Math.PI/2.9,2);
+assert.equal(draws[0][4],6);assert.ok(Math.abs(rots[0]+rots[1])<1e-8);assert.ok(Math.abs(rots[0]-rots[1])>1e-4);
+assert.ok(Math.abs(trans[0][1]-trans[1][1])>1e-4);
+view='raid';r.z=0;let swimmer={x:rx,y:ry,face:1,moving:true,g:{gun:2}};draws=[];player(swimmer,0);
+assert.equal(draws.length,1);assert.equal(draws[0][4],Math.round(actor[0].height*.46));
+swimmer.x=rx+70;draws=[];player(swimmer,.1);assert.equal(draws[0][4],Math.round(actor[0].height*.60));
+swimmer.x=rx+400;swimmer.low=true;draws=[];player(swimmer,0);player(swimmer,.125);assert.equal(draws.length,4);assert.notEqual(draws[0][0],draws[2][0]);assert.equal(draws[1][0],actor[4]);assert.equal(draws[3][0],actor[4]);
+r.x=rx;r.y=ry;r.boxes=[{...pos,k:4,i:157,taken:false}];assert.equal(nearby(),r.boxes[0]);assert.equal(r.boxes[0].x,rx);assert.equal(r.boxes[0].y,ry);
+console.log('PASS animated crouch steps, clipped swimming silhouette, shallow 15% stationary / deep 6% rocking box and unchanged accessibility');
+
+audio=undefined;cv=mock;
+// Exact screenshot case: 3/4 slots, 4/5 kg; 3 kg costume is refused for weight only.
+p=fresh();r=null;menu='';launch(0);r.x=526;r.y=1100;
+r.bag={0:1,142:2,157:1};r.boxes[0]={x:526,y:1100,k:4,i:97,items:{97:1},native:{97:1}};
+interact();assert.equal(menu,'Контейнер');assert.equal(ids(r.bag).length,3);assert.equal(weight(),4)
+click('inspect:box:97');assert.ok(containerPanel().includes(D[97].name));assert.ok(containerPanel().includes('3.0 кг'));assert.ok(containerPanel().includes('Разбор:'));
+click('transfer:take:1');assert.ok(s.notice.includes('2 кг'));assert.ok(!s.notice.includes('слота'));assert.equal(r.bag[97],undefined);assert.equal(r.boxes[0].items[97],1)
+click('inspect:bag:0');click('transfer:put:1');assert.ok(weight()<2);assert.equal(r.boxes[0].items[0],1)
+click('inspect:box:97');click('transfer:take:1');assert.equal(r.bag[97],1);assert.equal(r.boxes[0].items[97],undefined)
+const earned=r.loot;
+click('inspect:bag:97');click('transfer:put:1');click('inspect:box:97');click('transfer:take:1');assert.equal(r.loot,earned)
+assert.equal(JSON.parse(JSON.stringify(r)).boxes[0].items[0],1)
+for(let k of [4,5,6])for(let n=0;n<100;n++){const items=containerLoot(k,null);assert.ok(amt(items)>=1&&amt(items)<=6);assert.ok(ids(items).every(i=>rank(i)<4))}
+const old={i:157,k:4};assert.deepEqual(boxItems(old),{157:1});assert.deepEqual(boxItems({i:157,k:4,taken:true}),{})
+assert.ok(item(97).includes('title='))
+p=fresh();r=null;view='ship';menu='Склад';s={id:0};p.stock[0]=1;let metal=p.stock[157];click('salvage');assert.equal(p.stock[0],undefined);assert.equal(p.stock[157],metal+1)
+console.log('PASS loot 1–6, rarity, exact capacity error, two-way transfers, persistent containers, no XP farming, real salvage and detail tooltip')
 clearTimeout(timer)
 })();`)

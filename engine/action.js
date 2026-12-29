@@ -16,6 +16,60 @@ function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
  r.foes.push({id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1})
 }
+const lootPools=range(4).map(q=>D.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
+function containerLoot(k,first,rng=Math.random,extra=true){
+ const items={};if(first!=null&&rank(first)<4)inc(items,first)
+ const n=extra?1+Math.floor(rng()*6):1
+ const chances=k===5?[.46,.34,.16,.04]:k===6?[.72,.23,.045,.005]:[.67,.25,.07,.01]
+ for(let j=amt(items);j<n;j++){
+  const v=rng();let q=0,total=chances[0];while(v>=total&&q<3)total+=chances[++q]
+  let pool=lootPools[q];if(k===6&&rng()<.65)pool=pool.filter(i=>D[i].k==='med'||D[i].k==='grenade')
+  if(!pool.length)pool=lootPools[q];inc(items,pool[Math.floor(rng()*pool.length)])
+ }
+ return items
+}
+function boxItems(a){
+ if(!a.items){a.items=a.taken?{}:{[a.i]:1};a.native={...a.items}}
+ if(!a.native)a.native={}
+ return a.items
+}
+function bagLimit(i,n=1){
+ const extra=D[i].kg*n*(combo(8)?.5:1),short=Math.max(0,weight()+extra-kg(r.g)),slots=ids(r.bag).length
+ const issues=[]
+ if(!r.bag[i]&&slots>=cap(r.g))issues.push('не хватает 1 слота ('+slots+'/'+cap(r.g)+')')
+ if(short>1e-7)issues.push('не хватает '+short.toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' кг свободного веса')
+ if((r.bag[i]||0)+n>250)issues.push('лимит стопки 250 шт.')
+ return issues.join('; ')
+}
+function transferBox(i,n,intoBag=true,quick=false){
+ const a=r.boxes[s.box],d=D[i];if(!a||a.k===15||!d||dist(r,a)>=83)return 'Контейнер вне доступа'
+ const items=boxItems(a),from=intoBag?items:r.bag,to=intoBag?r.bag:items
+ if(!Number.isInteger(n)||n<1||!(from[i]>=n))return 'Недостаточно предметов'
+ if(quick){
+  if(!intoBag||n!==1)return 'Недоступное действие'
+  if(d.k==='med'){if(i%4===3)r.revive++;else r.med++}
+  else if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4}
+  else return 'Предмет нельзя использовать сейчас'
+ }else{
+  const reason=intoBag?bagLimit(i,n):((!to[i]&&ids(to).length>=12)?'В контейнере нет свободного слота':(to[i]||0)+n>250?'В контейнере лимит стопки 250 шт.':'')
+  if(reason)return 'Нельзя переместить: '+reason
+  inc(to,i,n)
+ }
+ inc(from,i,-n)
+ if(!intoBag&&!r.bag[i])r.secure=r.secure?.filter(v=>v!==i)
+ if(intoBag){
+  const fresh=Math.min(n,a.native[i]||0);inc(a.native,i,-fresh)
+  if(!quick&&safe()&&(!r.secure||r.secure.length<safe())&&!r.secure?.includes(i)&&rank(i)<4)(r.secure??=[]).push(i)
+  if(fresh){
+   if(hot(17)&&!bagLimit(157))inc(r.bag,157)
+   r.loot+=fresh;gain(fresh)
+  }
+  beep(740)
+ }
+ a.taken=!ids(items).length
+ if(!a.taken)a.i=ids(items)[0]
+ return ''
+}
 function launch(mode){
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
@@ -26,20 +80,20 @@ function launch(mode){
  }
  for(let i of [g.gun,g.alt])if(i!=null){let a=gun(i,g);r.mag[i]=a.clip;r.ammo[i]=a.clip*(hot(6)?9:6)}
  let rand=seeded(78+r.z*19)
- function box(x,y,k,i){r.boxes.push({x,y,k,i})}
+ function box(x,y,k,i,extra=false){const a={x,y,k,i};if(k!==15){a.items=containerLoot(k,i,Math.random,extra);a.native={...a.items};a.i=ids(a.items)[0]}r.boxes.push(a)}
  box(526,1100,4,mode===0?0:157);box(654,1008,6,120);box(signal.x,signal.y,15,236+r.z)
  for(let i=0;i<54;i++){
  let x=460+rand()*2430,y=190+rand()*1760
  let j=pick([142,157,172,120,123,132,230+r.z%6,Math.floor(142+Math.random()*76),Math.floor(Math.random()*120),218+(Math.random()*12|0)])
  if(i%6===0)j=pick([Math.floor(6+Math.random()*39),Math.floor(97+Math.random()*23),218+i%12,230+r.z%6])
- box(x,y,i%6===0?5:j>=120&&j<132?6:4,j)
+ box(x,y,i%6===0?5:j>=120&&j<132?6:4,null,true)
  }
  for(let i=0;i<34;i++)spawn(785+Math.random()*2100,140+Math.random()*1850,i%4)
  spawn(2260,1350,4+r.z%4)
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
  terrain();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Доберитесь до жёлтого сигнала или вернитесь с грузом')
 }
-const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.find(a=>!a.taken&&dist(a,r)<83),exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
+const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(r.g.gun,r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&!exitPoint())&&dist(a,r)<83).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
  let a=r,kept=win?ids(a.bag):a.secure||[]
  for(let i of kept)if(a.bag[i])receive(i,a.bag[i])
@@ -72,17 +126,8 @@ function interact(){
  if(!r||menu)return
  let a=nearby(),b=exitPoint()
  if(a){
- let i=a.i
- if(i>=120&&i<132){if(i%4===3)r.revive++;else r.med++}
- else if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4}
- else if(i===236+r.z){r.log=true}
- else{
- if((!r.bag[i]&&ids(r.bag).length>=cap(r.g))||weight()+D[i].kg>kg(r.g)||r.bag[i]>=250)return tell('Грузовой отсек заполнен · Tab')
- inc(r.bag,i);if(hot(17)&&weight()+.8<=kg(r.g)&&(r.bag[157]||ids(r.bag).length<cap(r.g)))inc(r.bag,157)
- if(safe()&& !r.secure)r.secure=[]
- if(safe()&&r.secure.length<safe()&&!r.secure.includes(i)&&rank(i)<4)r.secure.push(i)
- }
- a.taken=true;r.loot++;beep(740);tell('+ '+D[i].name);gain(a.k===15?hot(21)?6:3:1)
+ if(a.k===15){r.log=true;a.taken=true;r.loot++;beep(740);tell('+ '+D[a.i].name);gain(hot(21)?6:3);save();return}
+ boxItems(a);s={box:r.boxes.indexOf(a)};menu='Контейнер';drawUI();save()
  }else if(b){
  if(b===secret&&!r.bag[230+r.z%6]&&!r.bag[235]&&!hot(18))return tell('Нужен предмет «'+D[230+r.z%6].name+'»')
  if(!r.extract){r.extract=(b===home?9:5)-(hot(23)?3:0);spawn(r.x+(b===home?380:-380),r.y+160,2);beep(290)}

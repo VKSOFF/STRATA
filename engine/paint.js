@@ -37,12 +37,62 @@ function playerWidth(i,ship){
  const height=i<=3||i===7?standing:standing*img.height/actor[0].height
  return height*img.width/img.height
 }
+// Match the existing river footprint; deep water occupies its central 110 world pixels.
+function riverDepth(x,y,zone){
+ if(zone>=6)return 0;
+ const d=Math.abs(x-(1520+155*Math.sin(y*.005)));
+ return d<55?2:d<85?1:0;
+}
+function waterRipples(x,y,width,t,phase=0){
+ const pulse=Math.sin(t*5+phase),span=width*.46;
+ rect(x-span-5-pulse*2,y+2,span*.7,1.6,'#a4ffffa0');
+ rect(x+span*.34+pulse*2,y+2,span*.7,1.6,'#a4ffffa0');
+ rect(x-span*.52+pulse*3,y+6,span,1.4,'#589bbccc');
+}
+function crouchWalk(o,t){
+ const torso=actor[4],width=playerWidth(4,view==='ship'),height=width*torso.height/torso.width;
+ const step=actor[[1,2,1,3][t*8&3]],phase=Math.sin(t*8*1.57),sy=Math.floor(step.height*.60);
+ const upper=Math.floor(torso.height*.67),bodyH=height*upper/torso.height;
+ c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale(o.face||1,1);
+ c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,width*.46,width*.12,0,0,6.3);c.fill();
+ // Actual walking-frame legs under the low torso, keeping the knees bent and the silhouette short.
+ const legWidth=playerWidth([1,2,1,3][t*8&3],view==='ship')*.82;
+ c.drawImage(step,0,sy,step.width,step.height-sy,-legWidth/2,-height+bodyH-1,legWidth,height-bodyH+1);
+ c.drawImage(torso,0,0,torso.width,upper,-width/2,-height+Math.abs(phase)*1.3,width,bodyH);
+ c.restore();
+}
+function swimmingPlayer(o,t,depth){
+ const img=actor[o.g?.gun!=null?0:7],width=playerWidth(o.g?.gun!=null?0:7,false),
+ fraction=depth===2?.46:.60,sourceH=Math.max(1,Math.round(img.height*fraction)),height=width*sourceH/img.width;
+ const phase=o.moving?Math.sin(t*8):Math.sin(t*2.7),bob=phase*(o.moving?1.6:.8);
+ c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale(o.face||1,1);
+ c.drawImage(img,0,0,img.width,sourceH,-width/2,-height+bob,width,height);
+ // Alternating pixel splash strokes make the paddling cycle visible without exposing the legs.
+ if(o.moving){
+  rect(-width*.42+phase*5,-3,width*.24,3,'#e28b54');
+  rect(width*.2-phase*5,-4,width*.19,2,'#ac6444');
+  rect(-width*.54-phase*4,1,width*.24,2,'#b1ebdf');
+  rect(width*.23+phase*4,-1,width*.27,2,'#9bded8');
+ }
+ c.restore();waterRipples(o.x,o.y,width,t);
+}
+function boxEmergence(depth){return depth===2?.06:depth===1?.15:1}
+function waterContainer(img,x,y,width,t,depth){
+ const sourceH=Math.max(1,Math.round(img.height*boxEmergence(depth))),height=width*sourceH/img.width;
+ const phase=t*2.9+x*.011+y*.017,roll=depth===2?Math.sin(phase)*.045:0,bob=depth===2?Math.cos(phase)*.8:0;
+ c.save();c.translate(Math.round(x),Math.round(y)+bob);c.rotate(roll);
+ c.drawImage(img,0,0,img.width,sourceH,-width/2,-height,width,height);
+ c.restore();waterRipples(x,y,width,t,x);
+}
 function player(o,t){
- let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:o.g?.gun!=null?0:7
- if(o.hide)c.globalAlpha=.6
- sprite(actor[i],o.x,o.y,playerWidth(i,view==='ship'),o.face,o.jump?Math.sin(o.jump*5.236)*37:0)
- c.globalAlpha=1
- if(o.flash)circle(o.x+o.face*29,o.y-29,6,gold,true)
+ const depth=view==='raid'?riverDepth(o.x,o.y,r.z):0;
+ let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:o.g?.gun!=null?0:7;
+ if(o.hide)c.globalAlpha=.6;
+ if(depth&&!o.jump)swimmingPlayer(o,t,depth);
+ else if(i===4&&o.moving)crouchWalk(o,t);
+ else sprite(actor[i],o.x,o.y,playerWidth(i,view==='ship'),o.face,o.jump?Math.sin(o.jump*5.236)*37:0);
+ c.globalAlpha=1;
+ if(o.flash)circle(o.x+o.face*29,o.y-(depth&&!o.jump?13:29),6,gold,true);
 }
 function mapHUD(){
  let a=big?Math.min(w*.74,h*1.04):125,b=a*H/W,x=big?(w-a)/2:w-a-13,y=big?(h-b)/2:14
@@ -65,9 +115,9 @@ function paint(t){
  cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM);c.translate(-cx,-cy)
  for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
  rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
- if(r.z<6)for(let y=cy;y<cy+visibleH;y+=4){let x=1520+155*Math.sin(y*.005);rect(x-89,y,178,4,'#afe0da99');rect(x-84,y,168,4,'#234b8cdb');rect(x+64*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
+ if(r.z<6)for(let y=cy;y<cy+visibleH;y+=4){let x=1520+155*Math.sin(y*.005);rect(x-89,y,178,4,'#afe0da99');rect(x-84,y,168,4,'#3b7192eb');rect(x-55,y,110,4,'#234b8cdb');rect(x+64*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
  for(let a of [home,secret]){circle(a.x,a.y,a===home?115:105,mint);sprite(atlas[a===home?8:10],a.x,a.y+10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',a.x,a.y-128,mint,12,'center')}
- let rows=[...scene,...r.boxes.filter(a=>!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+170&&Math.abs(a.y-r.y)<visibleH/2+230).sort((a,b)=>a.y-b.y)
+ let rows=[...scene,...r.boxes.filter(a=>!a.taken||a.items),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+170&&Math.abs(a.y-r.y)<visibleH/2+230).sort((a,b)=>a.y-b.y)
  for(let a of rows){
  let {x,y,k}=a
  if(a===r){player(a,r.t);continue}
@@ -81,8 +131,10 @@ function paint(t){
  if(Math.abs(x-r.x)<a.w*.55&&y>r.y-4&&y-r.y<a.w*1.5)c.globalAlpha=.25
  sprite(atlas[k],x,y,a.w);c.globalAlpha=1
  }else{
- sprite(atlas[k],x,y,k===15?82:45)
- label('◆',x,y-(k===15?90:48)+Math.sin(t*4)*3,k===15?gold:colors[rank(a.i)],13,'center')
+ const depth=k===15?0:riverDepth(x,y,r.z);
+ if(depth)waterContainer(atlas[k],x,y,45,t,depth);
+ else sprite(atlas[k],x,y,k===15?82:45);
+ if(!a.taken)label('◆',x,y-(k===15?90:depth?21:48)+Math.sin(t*4)*3,k===15?gold:colors[rank(a.i)],13,'center')
  }
  }
  for(let a of r.shots){c.strokeStyle=a.enemy?red:'#fff793';c.lineWidth=a.enemy?5:3;c.beginPath();c.moveTo(a.x,a.y-24);c.lineTo(a.x-a.vx*.023,a.y-24-a.vy*.023);c.stroke()}
@@ -104,7 +156,7 @@ function paint(t){
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'∞')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
- let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?'[E]  '+D[L.i].name:ex?'[E]  Эвакуация':''
+ let info=r.extract?'Взлёт через '+Math.ceil(r.extract):r.heal?'Лечение…':r.wait?'Перезарядка…':L?L.k===15?'[E]  '+D[L.i].name:'[E]  Открыть контейнер':ex?'[E]  Эвакуация':''
  if(info){rect(x-121,y+22,242,25,ink);label(info,x,y+39,mint,13,'center')}
  mapHUD()
 }
