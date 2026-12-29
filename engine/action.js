@@ -9,6 +9,8 @@ function terrain(){
  let w=k>=9?(i<12?155:54):[72,98,63,38][k]
  if([home,secret,signal,...r.boxes].every(a=>dist(a,{x,y})>Math.max(a===home||a===secret?152:40,w*.65)))scene.push({x,y,k,w:w*(.7+rnd()*.6)})
  }
+ // Keep seeded placements stable for saved raids; remove only solid obstacles too close to goals.
+ scene=scene.filter(a=>!footprints[a.k]||[home,secret,signal,...r.boxes].every(b=>dist(a,b)>Math.max(b===home||b===secret?170:85,a.w*.7)))
 }
 function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
@@ -118,7 +120,18 @@ function strike(e,n,bullet){
 }
 function reload(){let i=r.g.gun;if(!r.wait&&r.mag[i]<weapon().clip&&r.ammo[i])r.wait=1.48*(hot(4)?.75:1)*(perk(19)?.5:1)*(r.g.m4!=null?.8:1)*(r.hp[3]?1:1.6)}
 function target(){return r.foes.filter(e=>e.hp>0&&dist(e,r)<(r.g.m0!=null?575:408)).sort((a,b)=>dist(r,a)-dist(r,b))[0]}
-function aim(){let e=target();return mouse.on?Math.atan2(mouse.y,mouse.x):e?angle(r,e):r.face===1?0:Math.PI}
+function aimVector(clientX,clientY){
+ const rect=cv.getBoundingClientRect(),width=cv.width,height=cv.height;
+ if(!rect.width||!rect.height)return {x:0,y:0};
+ return {x:(clientX-rect.left)*width/rect.width-width/2,y:(clientY-rect.top)*height/rect.height-height/2+23*WORLD_ZOOM};
+}
+function aim(){
+ if(mouse.on&&!(keys.KeyJ&&!fire)){
+  const {x,y}=aimVector(mouse.clientX,mouse.clientY);
+  if(x||y)return Math.atan2(y,x);
+ }
+ let e=target();return e?angle(r,e):r.face===1?0:Math.PI;
+}
 function shot(a,dir,n,enemy=false,speed=720){
  r.shots.push({x:a.x,y:a.y,vx:Math.cos(dir)*speed,vy:Math.sin(dir)*speed,n,enemy,life:enemy?3:.86})
 }
@@ -134,7 +147,7 @@ function shoot(){
  if(a.clip){
  r.mag[i]--;let count=(a.i===3?5:1)+(perk(5)?combo(3)?2:1:0)+(perk(27)&&r.num%5===0?2:0)
  for(let j=0;j<count;j++){shot(r,dir+(j-(count-1)/2)*(r.g.m3!=null?.032:.065)+(Math.random()-.5)*(r.g.m7!=null?0:r.hp[4]?.022:.2),n);Object.assign(r.shots.at(-1),{type,boost:r.boost&&combo(0)})}
- r.noise=hot(14)||r.g.m2!=null?.08:1;beep(148,.075)
+ r.noise=hot(14)||r.g.m2!=null?.08:1;shotFX(false,0,a.i,r.g.m2!=null)
  }else{for(let e of r.foes)if(dist(e,r)<90)strike(e,n,true);beep(220)}
  r.boost=false;r.flash=.095
 }
@@ -161,6 +174,44 @@ function act(k){
  if(perk(22))blast(r,120,combo(10)?144:72)
  }
 }
+// Feet are the ground anchor. Trees use trunk footprints, stones and structures
+// use their base, not the tall visible silhouette; decorative grass stays walkable.
+const footprints={0:[.18,.13,.06],1:[.34,.16,.08],2:[.39,.21,.11],9:[.35,.20,.10],10:[.38,.22,.11],11:[.43,.22,.11],12:[.43,.23,.09],13:[.41,.22,.10],14:[.40,.22,.10]}
+function obstaclePenetration(x,y,a){
+ const shape=footprints[a.k];if(!shape)return 0
+ const [sx,sy,offset]=shape,rx=a.w*sx+9,ry=a.w*sy+7
+ const dx=(x-a.x)/rx,dy=(y-a.y+a.w*offset)/ry
+ return Math.max(0,1-Math.hypot(dx,dy))*Math.min(rx,ry)
+}
+function worldPenetration(x,y){
+ let depth=0
+ for(const a of scene){
+  if(Math.abs(x-a.x)>a.w*.55+10||Math.abs(y-a.y)>a.w*.48+10)continue
+  depth=Math.max(depth,obstaclePenetration(x,y,a))
+ }
+ return depth
+}
+function cabinPenetration(x,y){
+ // The image is fixed in the same 820×461 coordinates as the cabin character.
+ // Workbench, reactor surround and foreground rail/crates are physically solid.
+ const desk=x<335&&y<319?Math.min(335-x,319-y):0
+ const reactor=x>566&&y>304?Math.min(x-566,y-304):0
+ const rail=y>382&&x<439?Math.min(y-382,439-x):0
+ return Math.max(desk,reactor,rail)
+}
+function walkSolid(o,dx,dy,raid){
+ const bounds=raid?[40,W-40,40,H-40]:[265,655,255,394],pen=raid?worldPenetration:cabinPenetration
+ // Substeps prevent high-speed rolls or a long frame from tunnelling.
+ const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3));dx/=n;dy/=n
+ for(let i=0;i<n;i++){
+  const depth=pen(o.x,o.y),x=clamp(o.x+dx,bounds[0],bounds[1]),y=clamp(o.y+dy,bounds[2],bounds[3])
+  // Existing saved positions inside a newly solid prop can move out, never deeper in.
+  if(pen(x,y)<=Math.max(1e-6,depth-1e-6)){o.x=x;o.y=y;continue}
+  if(pen(x,o.y)<=Math.max(1e-6,depth-1e-6))o.x=x
+  const next=pen(o.x,o.y)
+  if(pen(o.x,y)<=Math.max(1e-6,next-1e-6))o.y=y
+ }
+}
 function move(dt){
  let x=(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0),y=(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0),l=Math.hypot(x,y),o=r||hero
  o.moving=l>.12;if(x&&o.moving)o.face=x>0?1:-1
@@ -172,8 +223,8 @@ function move(dt){
  r.st=clamp(r.st+dt*(run?-18:16),0,strength())
  if(r.roll&&!o.moving){x=r.face;l=1}
  }
- o.x=clamp(o.x+x/Math.max(1,l)*speed*dt,r?40:265,r?W-40:655)
- o.y=clamp(o.y+y/Math.max(1,l)*speed*dt,r?40:255,r?H-40:394)
+ const px=o.x,py=o.y;walkSolid(o,x/Math.max(1,l)*speed*dt,y/Math.max(1,l)*speed*dt,!!r)
+ o.moving=Math.hypot(o.x-px,o.y-py)>.02
 }
 function tick(dt){
  if(menu||view==='main')return
@@ -210,7 +261,10 @@ function tick(dt){
  if(e.cd<=0&&d<(melee?53:370)){
  e.cd=(boss?1.45:melee?1.05:1.9)-e.phase*.17
  if(melee)damage(boss?23:10)
- if(!melee||boss)for(let j=-e.phase;j<=e.phase;j++)shot(e,a+j*.19,boss?16:9,true,196)
+ if(!melee||boss){
+  for(let j=-e.phase;j<=e.phase;j++)shot(e,a+j*.19,boss?16:9,true,196)
+  shotFX(true,d,boss?3:1)
+ }
  }
  }
  for(let b of r.shots){

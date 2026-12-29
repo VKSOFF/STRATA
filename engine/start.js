@@ -2,8 +2,47 @@
 let audio,music,timer,busy=false,failed=false,queue=Promise.resolve(),localOK=true
 const local=!!window.STRATA_MEDIA,url=n=>window.STRATA_MEDIA?.[n]||'/'+n
 function tell(msg){$('#toast').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',2400)}
+function unlockAudio(){
+ try{
+  const Context=window.AudioContext||window.webkitAudioContext;
+  if(!audio&&Context)audio=new Context();
+  if(audio?.state==='suspended'||audio?.state==='interrupted')audio.resume().catch(()=>{});
+ }catch{}
+}
+let shotNoise,shotVoices=0,lastHostileShot=-Infinity;
+function shotFX(enemy=false,distance=0,kind=1,suppressed=false){
+ if(!p.fx||!audio||audio.state!=='running'||shotVoices>=8)return false;
+ const now=audio.currentTime;
+ if(enemy&&(distance>600||now-lastHostileShot<.045))return false;
+ try{
+  if(!shotNoise){
+   const length=Math.ceil(audio.sampleRate*.2);
+   shotNoise=audio.createBuffer(1,length,audio.sampleRate);
+   const data=shotNoise.getChannelData(0);
+   let smooth=0;
+   for(let i=0;i<length;i++){
+    const noise=Math.random()*2-1;
+    smooth=.7*smooth+.3*noise;
+    const t=i/audio.sampleRate;
+    data[i]=(noise*.7+smooth*.3)*Math.min(1,t/.001)*Math.exp(-t*24);
+   }
+  }
+  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
+  const level=enemy?.19*Math.max(.06,1-distance/600):suppressed?.11:.32;
+  src.buffer=shotNoise;
+  src.playbackRate.value=kind===3?.8:kind===4?.65:kind>=5?1.28:1;
+  filter.type='lowpass';filter.frequency.value=suppressed?1300:kind>=5?4500:kind===3?2300:3300;
+  gain.gain.setValueAtTime(level,now);
+  gain.gain.exponentialRampToValueAtTime(.001,now+.13);
+  src.connect(filter);filter.connect(gain);gain.connect(audio.destination);
+  src.start(now);src.stop(now+.16);shotVoices++;
+  src.onended=()=>{shotVoices--;src.disconnect();filter.disconnect();gain.disconnect()};
+  if(enemy)lastHostileShot=now;
+  return true;
+ }catch{return false}
+}
 function beep(f,t=.1){
- if(!audio||!p.fx)return
+ if(!audio||audio.state!=='running'||!p.fx)return
  let o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*.4,audio.currentTime+t);g.gain.value=.14;g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+t);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+t)
 }
 const statusText=()=>failed?'Синхронизация прервана. Обнови страницу':online?'Облако · STRATA':localOK?'Сохранение на устройстве':'Сохранение отключено браузером'
@@ -53,7 +92,7 @@ function watchForUpdate(){
 }
 function inputs(){
  window.addEventListener('keydown',e=>{
- let k=e.code
+ unlockAudio();let k=e.code
  if(['Tab','Space','Escape'].includes(k))e.preventDefault()
  keys[k]=true;if(e.repeat)return
  if(k==='Escape'||k==='Tab'){
@@ -68,25 +107,39 @@ function inputs(){
  })
  window.addEventListener('keyup',e=>keys[e.code]=false)
  $('#ui').addEventListener('click',e=>{let a=e.target.closest('button')?.dataset.a;if(a)click(a)})
+ let padPointer=null,firePointer=null,crouchPointer=null;
+ const closest=(e,selector)=>e.target.closest?.(selector);
  function pointer(e){
- if(e.target.closest('.pad')&&e.buttons){
- let a=e.target.getBoundingClientRect();stick={x:2*(e.clientX-a.left)/a.width-1,y:2*(e.clientY-a.top)/a.height-1}
- }else if(e.target===cv&&e.pointerType==='mouse')mouse={on:fire,x:e.clientX-innerWidth/2,y:e.clientY-innerHeight/2+23*innerWidth/820}
+  if(e.pointerId===padPointer){
+   const a=closest(e,'.pad')?.getBoundingClientRect();
+   if(a?.width&&a.height)stick={x:2*(e.clientX-a.left)/a.width-1,y:2*(e.clientY-a.top)/a.height-1};
+  }else if(view==='raid'&&!menu&&e.target===cv&&e.pointerType==='mouse'){
+   mouse={on:true,clientX:e.clientX,clientY:e.clientY};
+  }
  }
  window.addEventListener('pointerdown',e=>{
- if(!audio&&window.AudioContext)audio=new AudioContext()
- if(e.target.closest('.pad'))e.target.setPointerCapture(e.pointerId)
- if(view==='raid'&&!menu){
- let k=e.target.dataset.a
- if(e.target===cv||k==='KeyJ')fire=true
- if(k==='KeyC')keys.KeyC=true
- pointer(e)
+  unlockAudio();
+  if(view!=='raid'||menu)return;
+  if(!fire)firePointer=null;
+  const pad=closest(e,'.pad'),k=closest(e,'button')?.dataset.a;
+  if(pad&&padPointer===null){padPointer=e.pointerId;pad.setPointerCapture?.(e.pointerId);if(e.pointerType!=='mouse')mouse={}}
+  if((e.target===cv||k==='KeyJ')&&(e.pointerType!=='mouse'||e.button===0)){
+   if(firePointer===null){
+    firePointer=e.pointerId;fire=true;
+    if(k==='KeyJ'||e.pointerType!=='mouse')mouse={};
+   }
+  }
+  if(k==='KeyC'&&crouchPointer===null){crouchPointer=e.pointerId;keys.KeyC=true}
+  pointer(e);
+ });
+ window.addEventListener('pointermove',pointer);
+ function up(e){
+  if(e.pointerId===padPointer){padPointer=null;stick={}}
+  if(e.pointerId===firePointer&&(e.pointerType!=='mouse'||e.button===0||!(e.buttons&1))){firePointer=null;fire=false}
+  if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
  }
- })
- window.addEventListener('pointermove',pointer)
- function up(e){if(e.target.closest('.pad'))stick={};else{fire=false;mouse.on=false;keys.KeyC=false}}
- window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)
- window.addEventListener('blur',()=>{keys={};fire=false;stick={};if(view==='raid'&&!menu)click('pause')})
+ window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+ window.addEventListener('blur',()=>{keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 async function start(){

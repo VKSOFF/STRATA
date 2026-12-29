@@ -16,6 +16,7 @@ function sheet(source){
  })
 }
 const mint='#61ffcb',gold='#ffbb43',red='#ff585d',white='#fffcf0',ink='#090b22d9'
+const WORLD_ZOOM=.87
 let media={},actor,atlas,cv,c,w,h,cx,cy
 function rect(x,y,l,b,col){c.fillStyle=col;c.fillRect(x,y,l,b)}
 function bar(x,y,l,v,col){rect(x,y,l,5,'#352f4d');rect(x,y,l*clamp(v,0,1),5,col)}
@@ -31,10 +32,15 @@ function sprite(img,x,y,l,face=1,j=0){
  c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,l*.46,l*.12,0,0,6.3);c.fill()
  c.drawImage(img,-l/2,-b-j,l,b);c.restore()
 }
+function playerWidth(i,ship){
+ const img=actor[i],standing=ship?46:53
+ const height=i<=3||i===7?standing:standing*img.height/actor[0].height
+ return height*img.width/img.height
+}
 function player(o,t){
  let i=o.roll?5:o.jump?6:o.low?4:o.moving?[1,2,1,3][t*11&3]:o.g?.gun!=null?0:7
  if(o.hide)c.globalAlpha=.6
- sprite(actor[i],o.x,o.y,view==='ship'?40:i===5?62:46,o.face,o.jump?Math.sin(o.jump*5.236)*37:o.moving?Math.abs(Math.sin(t*17))*3:Math.sin(t*3))
+ sprite(actor[i],o.x,o.y,playerWidth(i,view==='ship'),o.face,o.jump?Math.sin(o.jump*5.236)*37:0)
  c.globalAlpha=1
  if(o.flash)circle(o.x+o.face*29,o.y-29,6,gold,true)
 }
@@ -55,12 +61,13 @@ function paint(t){
  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
  c.imageSmoothingEnabled=false;c.clearRect(0,0,w,h)
  if(view==='ship'){c.save();c.scale(1,h/461);player(hero,t);c.restore();return}
- cx=Math.round(r.x-w/2);cy=Math.round(r.y-h/2);c.save();c.translate(-cx,-cy)
- for(let x=Math.floor(cx/416)*416;x<cx+w;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+h;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
- rect(cx,cy,w,h,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
- if(r.z<6)for(let y=cy;y<cy+h;y+=4){let x=1520+155*Math.sin(y*.005);rect(x-89,y,178,4,'#afe0da99');rect(x-84,y,168,4,'#234b8cdb');rect(x+64*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
+ const visibleW=w/WORLD_ZOOM,visibleH=h/WORLD_ZOOM
+ cx=r.x-visibleW/2;cy=r.y-visibleH/2;c.save();c.scale(WORLD_ZOOM,WORLD_ZOOM);c.translate(-cx,-cy)
+ for(let x=Math.floor(cx/416)*416;x<cx+visibleW;x+=416)for(let y=Math.floor(cy/416)*416;y<cy+visibleH;y+=416)c.drawImage(r.z>=6?media.steel:media.floor,x,y,416,416)
+ rect(cx,cy,visibleW,visibleH,['#18224422','#50263244','#0b471b33','#b2542044','#43197544','#729fc433','#0a404d55','#b62d1144','#100c2466','#3349a144'][r.z])
+ if(r.z<6)for(let y=cy;y<cy+visibleH;y+=4){let x=1520+155*Math.sin(y*.005);rect(x-89,y,178,4,'#afe0da99');rect(x-84,y,168,4,'#234b8cdb');rect(x+64*Math.sin(t*2+y*23),y,11,1,'#a4ffff77')}
  for(let a of [home,secret]){circle(a.x,a.y,a===home?115:105,mint);sprite(atlas[a===home?8:10],a.x,a.y+10,165);label(a===home?'▲ ВЗЛЁТ':'▲ ШЛЮЗ',a.x,a.y-128,mint,12,'center')}
- let rows=[...scene,...r.boxes.filter(a=>!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<w/2+170&&Math.abs(a.y-r.y)<h/2+230).sort((a,b)=>a.y-b.y)
+ let rows=[...scene,...r.boxes.filter(a=>!a.taken),...r.foes,r].filter(a=>Math.abs(a.x-r.x)<visibleW/2+170&&Math.abs(a.y-r.y)<visibleH/2+230).sort((a,b)=>a.y-b.y)
  for(let a of rows){
  let {x,y,k}=a
  if(a===r){player(a,r.t);continue}
@@ -83,9 +90,9 @@ function paint(t){
  let night=clamp(.24-.45*sun(),0,.52)
  if(night){
  let grad=c.createRadialGradient(r.x,r.y,34,r.x,r.y,r.lights?(r.g.m6!=null?425:320):145)
- grad.addColorStop(0,'#1b164000');grad.addColorStop(1,'rgba(8,12,59,'+night+')');rect(cx,cy,w,h,grad)
+ grad.addColorStop(0,'#1b164000');grad.addColorStop(1,'rgba(8,12,59,'+night+')');rect(cx,cy,visibleW,visibleH,grad)
  }
- for(let j=0;j<20;j++){let d=j*6,col='#b4c5ec19';rect(-500,cy,620-d,h,col);rect(W-120+d,cy,600,h,col);rect(cx,-600,w,720-d,col);rect(cx,H-120+d,w,650,col)}
+ for(let j=0;j<20;j++){let d=j*6,col='#b4c5ec19';rect(-500,cy,620-d,visibleH,col);rect(W-120+d,cy,600,visibleH,col);rect(cx,-600,visibleW,720-d,col);rect(cx,H-120+d,visibleW,650,col)}
  c.restore()
  if(r.hit>0)rect(0,0,w,h,'#ff111127')
  let a=weapon(),i=r.g.gun,L=nearby(),ex=exitPoint(),x=w/2,y=h/2
@@ -93,7 +100,7 @@ function paint(t){
  bar(21,38,172,health()/amt(maxhp),red);bar(21,48,172,r.armor/Math.max(1,shield(r.g)),mint);bar(21,58,172,r.st/strength(),gold)
  rect(x-120,12,240,40,ink);label(maps[r.z]+'  /  '+clock(960-r.t),x,29,white,13,'center')
  label(r.log?'Вернитесь к кораблю':('◆ Сигнал   '+Math.round(dist(r,signal)/10)+' м   ·   ▲ Взлёт   '+Math.round(dist(r,home)/10)+' м'),x,45,r.log?mint:gold,11,'center')
- let dir=aim();circle(x+Math.cos(dir)*67,y-23+Math.sin(dir)*67,5,white)
+ let dir=aim();circle(x+Math.cos(dir)*67*WORLD_ZOOM,y-23*WORLD_ZOOM+Math.sin(dir)*67*WORLD_ZOOM,5,white)
  label(a.name+'   '+(a.clip?r.mag[i]+' / '+r.ammo[i]:'∞')+'   ✹ '+r.bombs,x,h-38,white,14,'center')
  bar(x-84,h-29,168,a.clip?r.mag[i]/a.clip:1,gold)
  label('Груз '+ids(r.bag).length+'/'+cap(r.g)+'   ·   '+weight().toFixed(1)+' кг   ·   '+r.mods.length+' мод.',x,h-10,white,11,'center')
