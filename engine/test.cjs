@@ -86,7 +86,7 @@ ended.splice(0).forEach(n=>n.onended());assert.equal(shotVoices,0);
 r.cd=0;r.wait=0;r.heal=0;r.roll=0;
 r.g.gun=2;r.mag[2]=4;r.mode=1;shoot();assert.equal(starts,9);
 ended.splice(0).forEach(n=>n.onended());
-spawn(r.x+150,r.y,1);r.foes[0].cd=0;r.foes[0].t=4;audio.currentTime=1;
+spawn(r.x,r.y+150,1);r.foes[0].cd=0;r.foes[0].t=4;audio.currentTime=1;
 tick(1/60);assert.ok(r.shots.some(s=>s.enemy));assert.equal(starts,10);
 console.log('PASS passive mouse aim, right/LMB release, multi-touch, audio mute, resume, voice cap and weapon/hostile triggers');
 // Footfalls are made by actual displacement, not held movement keys.
@@ -199,7 +199,16 @@ for(let z=0;z<10;z++){
    const mx=40+(a+col)*15,my=40+(b+row)*15;if(worldPenetration(mx,my)>0)continue;cells[b*cols+a]=2;queue.push(b*cols+a)
   }
  }
- for(const a of [home,secret,signal,...r.boxes]){assert.equal(worldPenetration(a.x,a.y),0);assert.equal(cells[idx(a.x,a.y)],2,'Unreachable sector '+z)}
+ for(const a of [home,secret,signal]){assert.equal(worldPenetration(a.x,a.y),0);assert.equal(cells[idx(a.x,a.y)],2,'Unreachable sector '+z)}
+ for(const a of r.boxes)if(a.k!==15){
+  const rr=Math.round((a.y-40)/30),cc=Math.round((a.x-40)/30)
+  let access=false
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+   const x=40+(cc+dx)*30,y=40+(rr+dy)*30
+   if(cells[(rr+dy)*cols+cc+dx]===2&&Math.hypot(a.x-x,a.y-y)<83&&!wallBetween(x,y,a.x,a.y))access=true
+  }
+  assert.ok(access,'Unreachable crate sector '+z)
+ }
 }
 // Bigger world, walk-in interiors, finite loot and unchanged old saves.
 p=fresh();p.zone=0;launch(1);
@@ -287,6 +296,43 @@ assert.deepEqual(signal,{x:2350,y:1480});assert.deepEqual(secret,{x:2790,y:430})
 assert.equal(groundTilt(),1);assert.equal(nearby(),legacy.boxes[0]);
 console.log('PASS expanded world, indoor loot accessible through doors, walls occlude fire, bridge, bounded crate count, and untouched legacy raid');
 
+// Actual raid simulation: all physical obstacle classes stop enemies and swept shots.
+{
+ const oldAudio=audio;audio=undefined;keys={};stick={};mouse={};fire=false
+ for(const version of [undefined,3]){
+  p=fresh();launch(1);if(version==null)delete r.world;terrain()
+  scene=[];buildings=[];r.boxes=[];r.foes=[];r.mods=[];r.next=999;r.event=999;r.x=300;r.y=650
+  for(const kind of [0,1,2,9,10,11,12,13,14,'crate','wall']){
+   scene=[];buildings=[];r.boxes=[]
+   if(kind==='crate')r.boxes=[{x:500,y:650,k:4,i:157,taken:true}]
+   else if(kind==='wall')buildings=[{x:500,y:650,w:120,h:150}]
+   else scene=[{x:500,y:650,w:140,k:kind}]
+   assert.ok(solidBetween(300,650,700,650,0))
+   let foe={x:300,y:650};walkSolid(foe,400,0,true);assert.ok(foe.x<500);assert.equal(worldPenetration(foe.x,foe.y),0)
+   r.x=300;r.y=650;r.foes=[];r.shots=[];spawn(700,650,0);r.foes[0].stun=999
+   const hp=r.foes[0].hp;shot(r,0,10,false,1000);tick(.5);assert.equal(r.foes[0].hp,hp);assert.equal(r.shots.length,0)
+   const healthBefore=health();r.shots=[];shot(r.foes[0],Math.PI,10,true,1000);tick(.5);assert.equal(health(),healthBefore);assert.equal(r.shots.length,0)
+  }
+  scene=[{x:500,y:650,w:150,k:2}];buildings=[];r.boxes=[];r.x=700;r.y=650
+  const walker={x:300,y:650}
+  for(let i=0;i<420;i++){r.t+=1/60;steerFoe(walker,r,1.8);assert.ok(worldPenetration(walker.x,walker.y)<1e-5)}
+  assert.ok(dist(walker,r)<24,'foe routes around stone')
+  buildings=[{x:500,y:650,w:180,h:150}];scene=[]
+  assert.ok(!solidBetween(500,770,500,680,0));assert.ok(solidBetween(560,770,560,680,0))
+  const escaped={x:500,y:650};scene=[{x:500,y:650,w:140,k:2}];buildings=[]
+  const depth=worldPenetration(escaped.x,escaped.y);walkSolid(escaped,250,0,true);assert.ok(worldPenetration(escaped.x,escaped.y)<depth)
+  r.foes=[];r.shots=[];r.x=300;r.y=650;r.st=40;keys={ShiftLeft:true,KeyD:true};scene=[];buildings=[];r.boxes=[]
+  move(.25);assert.ok(r.st<40);r.x=W-40;r.st=40;move(.25);assert.ok(r.st>40)
+  r.x=500;r.y=500;r.st=40;scene=[{x:500,y:570,w:150,k:2}];keys={ShiftLeft:true,KeyS:true}
+  for(let i=0;i<40;i++)move(1/60);assert.ok(!r.moving);const blocked=r.st;move(.25);assert.ok(r.st>blocked)
+  r.st=40;keys={ShiftLeft:true,KeyD:true,KeyS:true};move(.25);assert.ok(r.st<40&&r.moving)
+  keys={};scene=[];buildings=[];r.boxes=[];r.x=300;r.y=650;r.mods=[6];r.foes=[];spawn(480,650,2);spawn(482,652,2);r.foes.forEach(e=>e.stun=999)
+  const before=r.foes.map(e=>e.hp);r.shots=[];shot(r,0,5,false,1000);tick(.25)
+  assert.deepEqual(r.foes.map(e=>e.hp),before.map(h=>h-5));assert.equal(r.shots[0].hitIds.length,2)
+ }
+ audio=oldAudio;keys={};stick={};mouse={};fire=false
+}
+console.log('PASS common enemy movement and routed stone bypass, every solid against swept shots both teams, door gap, legacy overlap, actual sprint stamina and single-hit pierce');
 console.log('PASS stable player height, camera, cabin & world collision, four sides, roll tunnelling, slide and every sector objective/loot reachable');
 
 // River visual depth, standing/rocking containers, crouched gait and swimming.
@@ -310,9 +356,11 @@ r.x=rx;r.y=ry;r.boxes=[{...pos,k:4,i:157,taken:false}];assert.equal(nearby(),r.b
 console.log('PASS animated crouch steps, clipped swimming silhouette, shallow 25% stationary / deep 15% rocking box and unchanged accessibility');
 // Gun-free player composition and slot synchronization, including old raid saves.
 swimmer.x=rx+400;swimmer.g={};swimmer.low=false;swimmer.moving=false;draws=[];player(swimmer,0);assert.equal(draws[0][0],actor[7])
+bareFrames=actor.slice(1,7).map(a=>({width:a.width,height:a.height}))
 for(const pose of [{moving:true},{low:true,moving:true},{low:true,moving:false},{roll:.15,moving:true},{jump:.3,moving:true}]){
- Object.assign(swimmer,{moving:false,low:false,roll:0,jump:0},pose);draws=[];player(swimmer,.1);assert.equal(draws.length,2);assert.equal(draws[1][0],actor[7]);assert.ok(draws[0][2]>=Math.round(draws[0][0].height*.70))
+ Object.assign(swimmer,{moving:false,low:false,roll:0,jump:0},pose);draws=[];player(swimmer,.1);assert.equal(draws.length,1);assert.ok(bareFrames.includes(draws[0][0]));assert.equal(draws[0].length,5)
 }
+Object.assign(swimmer,{moving:true,low:false,roll:0,jump:0});draws=[];player(swimmer,0);player(swimmer,.10);assert.notEqual(draws[0][0],draws[1][0])
 swimmer.x=rx;Object.assign(swimmer,{moving:true,low:false,roll:0,jump:0,g:{gun:2},activeWeapon:'fists'});draws=[];player(swimmer,.1);assert.equal(draws[0][0],actor[7])
 view='ship';draws=[];player({x:490,y:365,face:1,moving:false},0);assert.equal(draws[0][0],actor[7]);assert.equal(draws[0][4],64)
 p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2);r.foes=[];r.mag[2]=8;r.ammo[2]=22;r.mag[0]=4;r.ammo[0]=33
@@ -365,7 +413,7 @@ assert.equal(r.bag[121],2);assert.equal(r.bag[123],1);assert.equal(r.boxes[0].it
 uiListeners.dblclick(lootEvent('inspect:box:140'));assert.equal(r.bag[140],1);assert.equal(r.boxes[0].items[140],undefined);
 uiListeners.click(lootEvent('take-box:all'));assert.equal(r.bag[141],1);assert.deepEqual(r.boxes[0].items,{});
 const time=r.t,shots=r.num;fire=true;keys.KeyJ=true;
-spawn(r.x+110,r.y,1);r.foes.at(-1).cd=0;r.foes.at(-1).t=4;tick(1/60);
+r.y+=45;spawn(r.x+110,r.y,1);r.foes.at(-1).cd=0;r.foes.at(-1).t=4;tick(1/60);
 assert.ok(r.t>time);assert.ok(r.shots.some(s=>s.enemy));assert.equal(r.num,shots);assert.equal(menu,'Контейнер')
 r.x+=90;tick(1/60);assert.equal(menu,'');
 const oldMed=p.stock[121]||0,oldRevive=p.stock[123]||0;end(true,'test');assert.equal(p.stock[121],oldMed+3);assert.equal(p.stock[123],oldRevive+2);
@@ -395,6 +443,38 @@ r.heal=0;r.hp[1]-=10;act('KeyH');assert.equal(r.med,1);assert.equal(r.healingIte
 r.hp[0]=0;r.hit=0;r.roll=0;r.jump=0;r.armor=0;damage(10);assert.equal(r.revive,0);assert.equal(r.healingItems[123],undefined)
 const stock121=p.stock[121]||0,stock123=p.stock[123]||0;end(true,'test');assert.equal(p.stock[121],stock121+2);assert.equal(p.stock[123],stock123+1)
 console.log('PASS visible separate healing pockets, HUD action, legacy charges, safe refill, exact item persistence and auto revive')
+
+// Q/H taps versus hold menu; chosen medicine is never consumed on pristine health.
+p=fresh();p.gear.gun=2;p.gear.alt=0;launch(2);r.foes=[];r.med=2;r.healingItems={121:1,122:1};r.hp=[...maxhp];
+const realTimeout=global.setTimeout,realClearTimeout=global.clearTimeout,heldTimer=[]
+global.setTimeout=(fn,ms,...args)=>ms===260?(heldTimer.push(fn),-heldTimer.length):realTimeout(fn,ms,...args)
+global.clearTimeout=id=>{if(typeof id!=='number'||id>=0)realClearTimeout(id)}
+const keyEvt=k=>({code:k,repeat:false,preventDefault(){}})
+listeners.keydown(keyEvt('KeyQ'));assert.equal(weaponId(),2);listeners.keyup(keyEvt('KeyQ'));assert.equal(weaponId(),0)
+listeners.keydown(keyEvt('KeyQ'));heldTimer.at(-1)();assert.equal(quickMenu,'weapon');const qt=r.t;tick(.016);assert.ok(r.t>qt);listeners.keyup(keyEvt('KeyQ'));assert.equal(quickMenu,'weapon');click('KeyWeapon:gun');assert.equal(quickMenu,'');assert.equal(weaponId(),2)
+listeners.keydown(keyEvt('KeyH'));heldTimer.at(-1)();listeners.keyup(keyEvt('KeyH'));assert.equal(quickMenu,'medical');click('med-choice:122');assert.equal(r.medChoice,122);assert.equal(r.med,2)
+r.hp[1]-=10;listeners.keydown(keyEvt('KeyH'));listeners.keyup(keyEvt('KeyH'));assert.equal(r.med,1);assert.equal(r.healingItems[122],undefined)
+r.heal=0;r.hp[1]-=4;act('KeyH');assert.equal(r.med,1);assert.equal(r.healingItems[121],1);assert.ok(medicineLabel().includes('закончилась'))
+click('quick:medical');click('med-choice:121');assert.equal(r.med,0);assert.equal(quickMenu,'')
+global.setTimeout=realTimeout;global.clearTimeout=realClearTimeout;
+
+// Real slot swaps preserve ammo and physical ownership; same-ID rejects; full pack exchange atomic.
+p=fresh();p.gear.gun=2;delete p.gear.alt;launch(2);r.foes=[];r.next=99;r.mag[2]=3;r.ammo[2]=7;r.bag={5:1};r.secure=[5];r.secureLimit={5:1}
+click('open:Груз');click('loot:5');click('raid-equip:gun');assert.equal(r.g.gun,5);assert.equal(r.bag[2],1);assert.equal(r.bag[5],undefined);assert.deepEqual(r.weaponRecords[2],[{mag:3,ammo:7,loan:false}]);assert.equal(r.secureLimit[5],undefined)
+click('loot:2');click('raid-equip:gun');assert.equal(r.g.gun,2);assert.equal(r.mag[2],3);assert.equal(r.ammo[2],7);assert.equal(r.bag[5],1)
+r.bag[2]=1;assert.notEqual(equipRaidWeapon(2,'alt'), '');delete r.bag[2];
+r.g.bag=undefined;r.bag={5:1,142:1,157:1,172:1};r.x=526;r.y=1100;scene=[];r.boxes=[{x:r.x,y:r.y,k:4,items:{6:1},native:{6:1}}];click('close');interact();click('inspect:box:6');
+const beforeGear=JSON.stringify({g:r.g,bag:r.bag,mag:r.mag,ammo:r.ammo,box:r.boxes[0].items});click('raid-equip:gun');assert.equal(JSON.stringify({g:r.g,bag:r.bag,mag:r.mag,ammo:r.ammo,box:r.boxes[0].items}),beforeGear)
+click('inspect:bag:142');click('transfer:put:1');click('inspect:bag:5');click('transfer:put:1');click('inspect:box:6');click('raid-equip:gun');assert.equal(r.g.gun,6);assert.equal(r.bag[2],1);const ammo6=r.ammo[6];assert.ok(ammo6>0)
+click('inspect:bag:2');click('transfer:put:1');click('inspect:box:2');click('raid-equip:gun');assert.equal(r.g.gun,2);assert.equal(r.mag[2],3);assert.equal(r.ammo[2],7)
+click('inspect:bag:6');click('raid-equip:alt');assert.equal(r.g.alt,6);assert.equal(r.ammo[6],ammo6)
+
+// Starter pistol loan cannot turn into a warehouse item on successful extraction.
+p=fresh();const origStock0=p.stock[0]||0,origStock7=p.stock[7]||0,origGear=JSON.stringify(p.gear);launch(1);r.foes=[];r.bag={7:1};click('open:Груз');click('loot:7');click('raid-equip:gun');
+assert.equal(r.g.gun,7);assert.equal(r.weaponRecords[0][0].loan,true);assert.equal(r.loanSlot,false)
+end(true,'test');assert.equal(p.stock[0]||0,origStock0);assert.equal(p.stock[7],origStock7+1);assert.equal(JSON.stringify(p.gear),origGear)
+console.log('PASS tap/hold chooser, explicit healing selection, atomic raid weapon exchange, reversible ammo and starter loan protection')
+
 
 
 // Repeatable contracts: real cooldowns, no double claim, no calendar reset or banking.

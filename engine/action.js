@@ -8,7 +8,7 @@ function setRaidWorld(){
  Object.assign(secret,expandedWorld()?{x:4440,y:860}:{x:2790,y:430})
  Object.assign(signal,expandedWorld()?{x:3730,y:3690}:{x:2350,y:1480})
 }
-let buildings=[],relief=[],propIndex,propIndexSource
+let buildings=[],relief=[],propIndex,propIndexSource,sceneWorld
 const broadphase=180
 function mapIndex(){
  propIndex=new Map();propIndexSource=scene
@@ -61,11 +61,11 @@ function terrain(){
    add(a.x+Math.cos(t)*a.rx*.8,a.y+Math.sin(t)*a.ry*.72,r.z>=6?13+i%2:2,84+rnd()*40)
   }
  }
- mapIndex()
+ mapIndex();sceneWorld=r;nextRouteAt=0
 }
 function spawn(x,y,k){
  const hp=Math.round([49,45,95,78,760,900,930,1050][k]*(1+r.z*.09))
- r.foes.push({id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1})
+ const e={id:Math.random(),x,y,k,hp,max:hp,cd:1,t:0,phase:0,face:1};r.foes.push(e);if(sceneWorld===r)clearSpawn(e)
 }
 const lootPools=range(4).map(q=>activeItems.filter(d=>d.q===q&&d.id<236).map(d=>d.id))
 function containerLoot(k,first,rng=Math.random,extra=true){
@@ -113,9 +113,77 @@ function refillMedicine(i){
  if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}
  return n
 }
+function medicalOptions(){
+ if(!r)return []
+ const idsInReserve=healingIds('med'),legacy=Math.max(0,(r.med||0)-idsInReserve.reduce((n,i)=>n+r.healingItems[i],0))
+ return [...(legacy?[{id:'legacy',count:legacy}]:[]),...idsInReserve.map(i=>({id:i,count:r.healingItems[i]}))]
+}
+function selectedMedicine(){return r?.medChoice??medicalOptions()[0]?.id}
+function medicineName(id){return id==='legacy'?'Стартовая аптечка':D[id]?.name||'Нет аптечек'}
+function medicineLabel(){const id=selectedMedicine(),available=medicalOptions().find(v=>v.id===id);return medicineName(id)+(id!=null&&!available?' · закончилась':available?' ×'+available.count:'')}
 function startHealing(){
  if(!r||r.dead||r.heal||!r.med||health()>=amt(maxhp))return false
- consumeHealing('med');r.heal=1.6;return true
+ const pick=selectedMedicine()
+ if(!medicalOptions().some(v=>v.id===pick&&v.count>0))return false
+ if(pick==='legacy')r.med--
+ else {inc(r.healingItems,pick,-1);r.med--}
+ r.heal=1.6;return true
+}
+function chooseMedicine(id){
+ if(!medicalOptions().some(v=>v.id===id&&v.count>0))return false
+ r.medChoice=id
+ startHealing()
+ save();return true
+}
+function weaponRecord(owner,i,n=1){
+ const records=owner?.weaponRecords?.[i]||[],taken=records.splice(0,n)
+ if(!records.length&&owner?.weaponRecords)delete owner.weaponRecords[i]
+ return taken
+}
+function addWeaponRecord(owner,i,records){
+ if(records.length)(owner.weaponRecords??={})[i]=[...(owner.weaponRecords[i]||[]),...records]
+}
+function loanedSlot(a=r){
+ return a.loanSlot===false?null:a.loanSlot|| (a.mode===1&&!a.found?(a.g.gun===0?'gun':a.g.alt===0?'alt':null):null)
+}
+function clampSecure(i){
+ if(r.secureLimit?.[i]!=null)r.secureLimit[i]=Math.min(r.secureLimit[i],r.bag[i]||0)
+ if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}
+}
+// Atomic exchange. Removed gun returns to backpack with its exact loaded and spare ammo.
+function equipRaidWeapon(i,slot,fromBox=false){
+ if(!r||r.dead||!Number.isInteger(i)||i<0||i>=45||!['gun','alt'].includes(slot))return 'Недоступное действие'
+ const box=fromBox?openBox():null
+ if(fromBox&&!reachableBox(box))return 'Контейнер вне доступа'
+ const source=fromBox?boxItems(box):r.bag
+ if(!source[i])return 'Предмета нет'
+ const other=slot==='gun'?'alt':'gun',old=r.g[slot]
+ if(old===i)return 'Это оружие уже в ячейке'
+ if(r.g[other]===i)return 'Такое же оружие уже во второй ячейке'
+ const projected={...r.bag}
+ if(!fromBox)inc(projected,i,-1)
+ if(old!=null)inc(projected,old)
+ const limit=cap(r.g),mass=ids(projected).reduce((n,j)=>n+D[j].kg*projected[j],0)*(combo(8)?.5:1)
+ if(ids(projected).length>Math.max(limit,ids(r.bag).length)||mass>Math.max(kg(r.g),weight())+1e-7||old!=null&&projected[old]>250)return 'Не хватает места или грузоподъёмности для старого оружия'
+ let [record]=weaponRecord(fromBox?box:r,i)
+ const existingLoan=loanedSlot(),wasLoan=existingLoan===slot
+ inc(source,i,-1)
+ if(!fromBox)clampSecure(i)
+ if(old!=null){
+  inc(r.bag,old)
+  const shared=r.g[other]===old
+  addWeaponRecord(r,old,[{mag:shared?0:r.mag[old]||0,ammo:shared?0:r.ammo[old]||0,loan:wasLoan}])
+  if(!shared){delete r.mag[old];delete r.ammo[old]}
+ }
+ r.g[slot]=i
+ r.mag[i]=record?.mag??gun(i,r.g).clip;r.ammo[i]=record?.ammo??(fromBox&&(box.native[i]||0)>0?gun(i,r.g).clip*4:0)
+ r.loanSlot=record?.loan?slot:wasLoan?false:existingLoan||false
+ r.activeWeapon=slot;r.wait=0;r.cd=Math.max(r.cd||0,.25);r.flash=0;r.found=true;fire=false
+ if(fromBox){
+  const fresh=record?0:Math.min(1,box.native[i]||0);inc(box.native,i,-fresh);box.taken=!ids(source).length;if(!box.taken)box.i=ids(source)[0]
+  if(fresh){r.loot+=fresh;gain(fresh)}
+ }
+ return ''
 }
 
 function consumeHealing(field){
@@ -135,25 +203,26 @@ function transferBox(i,n,intoBag=true,quick=false,defer=null){
  const a=openBox(),d=D[i];if(!reachableBox(a)||!d)return 'Контейнер вне доступа'
  const items=boxItems(a),from=intoBag?items:r.bag,to=intoBag?r.bag:items
  if(!Number.isInteger(n)||n<1||!(from[i]>=n))return 'Недостаточно предметов'
- let packed=n
+ let packed=n,tracked=0
  if(quick){
   if(!intoBag||n!==1)return 'Недоступное действие'
-  if(i<45&&r.g.gun==null&&r.g.alt==null){r.g.gun=i;r.activeWeapon='gun';r.found=true;r.mag[i]=weapon().clip;r.ammo[i]=weapon().clip*4;packed=0}
+  if(i<45&&r.g.gun==null&&r.g.alt==null){const taken=weaponRecord(a,i)[0];tracked=Number(!!taken);r.g.gun=i;r.activeWeapon='gun';r.found=true;r.mag[i]=taken?.mag??weapon().clip;r.ammo[i]=taken?.ammo??((a.native[i]||0)>0?weapon().clip*4:0);if(taken?.loan)r.loanSlot='gun';packed=0}
   else return 'Предмет нельзя использовать сейчас'
  }else{
   const field=intoBag?healingField(i):null,ready=field?Math.min(n,healingSpace(i)):0
   packed=n-ready
   const reason=intoBag?(packed?bagLimit(i,packed):''):((!to[i]&&ids(to).length>=12)?'В контейнере нет свободного слота':(to[i]||0)+n>250?'В контейнере лимит стопки 250 шт.':'')
   if(reason)return 'Нельзя переместить: '+reason
-  if(packed)inc(to,i,packed)
+  if(packed){inc(to,i,packed);if(i<45){const records=weaponRecord(intoBag?a:r,i,packed);tracked=records.length;addWeaponRecord(intoBag?r:a,i,records)}}
   if(ready)storeHealing(i,ready)
  }
  inc(from,i,-n)
  if(!intoBag){if(r.secureLimit?.[i]!=null)r.secureLimit[i]=Math.min(r.secureLimit[i],r.bag[i]||0);if(!r.bag[i]){r.secure=r.secure?.filter(v=>v!==i);if(r.secureLimit)delete r.secureLimit[i]}}
  if(intoBag){
-  const fresh=Math.min(n,a.native[i]||0);inc(a.native,i,-fresh)
+  const fresh=Math.min(n-tracked,a.native[i]||0);inc(a.native,i,-fresh)
   if(packed&&safe()&&(!r.secure||r.secure.length<safe())&&!r.secure?.includes(i)&&rank(i)<4)(r.secure??=[]).push(i)
   if(fresh){
+   if(i<45&&packed){const clip=gun(i,r.g).clip;addWeaponRecord(r,i,Array.from({length:fresh},()=>({mag:clip,ammo:clip*4,loan:false})))}
    if(hot(17)&&!bagLimit(157))inc(r.bag,157)
    r.loot+=fresh
    if(defer)defer.xp+=fresh
@@ -187,6 +256,7 @@ function takeFromBox(chosen){
  return {moved,notice:remaining?(moved?'Забрано: '+moved+' · Осталось: '+remaining+' (не поместилось)':'Не поместилось: '+blocked):moved?'Забрано: '+moved:''}
 }
 function launch(mode){
+ quickMenu=''
  let g=mode===0?{}:mode===1?{gun:0,bag:110}:{...p.gear}
  if(mode===2)p.gear={}
  r=p.raid={...home,x:380,z:p.zone,world:3,g,mode,t:0,sun:Math.random(),hp:[...maxhp],st:100,armor:shield(g),bag:{},boxes:[],foes:[],shots:[],mods:[],kills:0,loot:0,xp:0,next:2,retry:1+Number(hot(22)),revive:+hot(10),med:mode===1?1:0,bombs:g.bomb!=null?2:0,face:1,cd:0,roll:0,jump:0,wait:0,heal:0,hit:0,hide:0,fast:0,noise:0,extract:0,num:0,lights:false,mag:{},ammo:{},event:48,log:false}
@@ -213,7 +283,7 @@ function launch(mode){
  }
  spawn(3580,3430,4+r.z%4)
  for(let e of net.top.filter(a=>a.zone===r.z&&a.tag!==p.tag).slice(0,3)){spawn(1100+Math.random()*900,930,2);r.foes.at(-1).tag=e.tag}
- terrain();discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
+ terrain();for(const e of r.foes)clearSpawn(e);discoverCrates();view='raid';menu='';big=false;fx=[];drawUI();save();tell('Новая карта 1 × 1 км · Склад впереди, сигнал вдали')
 }
 // Keep equipped slots stable across switching; old raids used the primary slot as the active hand.
 function activeWeaponSlot(a=r){
@@ -232,11 +302,12 @@ function cycleWeapon(){
 }
 const safe=()=>r.mode===2?rank(r.g.safe)+1:0,health=()=>amt(r.hp),weapon=()=>gun(weaponId(),r.g),strength=()=>(hot(1)?135:100)*(perk(26)?2:1),sun=()=>Math.sin(6.283*(r.sun+r.t/10800)),nearby=()=>r.boxes.filter(a=>(!a.taken||a.k!==15&&(!exitPoint()||dist(a,r)<36))&&dist(a,r)<83&&!wallBetween(r.x,r.y,a.x,a.y)).sort((a,b)=>dist(a,r)-dist(b,r))[0],exitPoint=()=>dist(home,r)<115?home:dist(secret,r)<105?secret:null
 function end(win,cause){
+ quickMenu=''
  let a=r,kept=win?ids(a.bag):a.secure||[]
- for(let i of kept)if(a.bag[i])receive(i,win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity))
+ for(let i of kept)if(a.bag[i]){const n=win?a.bag[i]:Math.min(a.bag[i],a.secureLimit?.[i]??Infinity),loans=(a.weaponRecords?.[i]||[]).filter(v=>v.loan).length;if(n>loans)receive(i,n-loans)}
  if(win){
  if(a.mode===2)p.gear=a.g
- else if(a.found)receive(a.g.gun??a.g.alt)
+ else for(const k of ['gun','alt'])if(a.g[k]!=null&&loanedSlot(a)!==k)receive(a.g[k])
  returnHealing('med',120,Number(a.mode===1));returnHealing('revive',123,Number(hot(10))+Number(perk(25)))
  p.stats[1]++;p.cash+=350+a.kills*40
  if(a.log){p.high=Math.max(p.high,Math.min(9,a.z+1));p.tokens+=2;p.cash+=2500}
@@ -283,7 +354,7 @@ function damage(n){
 function restore(n){r.hp=r.hp.map((x,i)=>Math.min(maxhp[i],x+n));if(combo(6))r.armor+=n}
 function blast(a,d,n){
  d*=perk(24)?1.45:1;fx.push({...a,rad:d,life:.27});beep(104,.15)
- for(let e of r.foes)if(e.hp>0&&dist(e,a)<d)strike(e,n,false)
+ for(let e of r.foes)if(e.hp>0&&dist(e,a)<d&&!solidBetween(a.x,a.y,e.x,e.y,0))strike(e,n,false)
 }
 function strike(e,n,bullet){
  if(e.hp<=0)return
@@ -330,13 +401,13 @@ function shoot(){
  r.mag[i]--;let count=(a.i===3?5:1)+(perk(5)?combo(3)?2:1:0)+(perk(27)&&r.num%5===0?2:0)
  for(let j=0;j<count;j++){shot(r,dir+(j-(count-1)/2)*(r.g.m3!=null?.032:.065)+(Math.random()-.5)*(r.g.m7!=null?0:r.hp[4]?.022:.2),n);Object.assign(r.shots.at(-1),{type,boost:r.boost&&combo(0)})}
  r.noise=hot(14)||r.g.m2!=null?.08:1;shotFX(false,0,a.i,r.g.m2!=null)
- }else{for(let e of r.foes)if(dist(e,r)<90)strike(e,n,true);beep(220)}
+ }else{for(let e of r.foes)if(dist(e,r)<90&&!solidBetween(r.x,r.y,e.x,e.y,0))strike(e,n,true);beep(220)}
  r.boost=false;r.flash=a.clip?.095:0
 }
 
 
 function act(k){
- if(!r||menu)return
+ if(!r||menu||quickMenu)return
  if(k==='KeyE')interact()
  if(k==='KeyR')reload()
  if(k==='KeyQ')cycleWeapon()
@@ -345,7 +416,7 @@ function act(k){
  if(k==='Digit3')selectWeapon('fists')
  if(k==='KeyF')r.lights=!r.lights
  if(k==='KeyM')big=!big
- if(k==='KeyH'&&startHealing())save()
+ if(k==='KeyH'){if(startHealing())save();else if(r.med&&!medicalOptions().some(v=>v.id===selectedMedicine()))tell('Выбранная аптечка закончилась · удерживай H для выбора')}
  if(k==='KeyG'&&r.bombs){
  r.bombs--;let a=aim(),t=target(),v=t&&(!mouse.on||Math.cos(a-angle(r,t))>.85)?t:{x:r.x+200*Math.cos(a),y:r.y+200*Math.sin(a)}
  let u=r.g.bomb-132
@@ -362,9 +433,9 @@ function act(k){
 // Feet are the ground anchor. Trees use trunk footprints, stones and structures
 // use their base, not the tall visible silhouette; decorative grass stays walkable.
 const footprints={0:[.18,.13,.06],1:[.34,.16,.08],2:[.39,.21,.11],9:[.35,.20,.10],10:[.38,.22,.11],11:[.43,.22,.11],12:[.43,.23,.09],13:[.41,.22,.10],14:[.40,.22,.10]}
-function obstaclePenetration(x,y,a){
+function obstaclePenetration(x,y,a,radius=8){
  const shape=footprints[a.k];if(!shape)return 0
- const [sx,sy,offset]=shape,rx=a.w*sx+9,ry=a.w*sy+7
+ const [sx,sy,offset]=shape,rx=a.w*sx+radius+1,ry=a.w*sy+Math.max(0,radius-1)
  const dx=(x-a.x)/rx,dy=(y-a.y+a.w*offset)/ry
  return Math.max(0,1-Math.hypot(dx,dy))*Math.min(rx,ry)
 }
@@ -382,14 +453,32 @@ function wallPenetration(x,y,radius=8){
  }
  return depth
 }
-function worldPenetration(x,y){
- let depth=wallPenetration(x,y)
+function worldPenetration(x,y,radius=8){
+ let depth=wallPenetration(x,y,radius)
  const cell=Math.floor(x/broadphase)+Math.floor(y/broadphase)*100
  for(const a of (scene===propIndexSource?propIndex.get(cell)||[]:scene)){
   if(Math.abs(x-a.x)>a.w*.55+10||Math.abs(y-a.y)>a.w*.48+10)continue
-  depth=Math.max(depth,obstaclePenetration(x,y,a))
+  depth=Math.max(depth,obstaclePenetration(x,y,a,radius))
+ }
+ for(const a of r?.boxes||[]){
+  if(a.k===15||Math.abs(x-a.x)>36||Math.abs(y-a.y)>28)continue
+  const rx=(expandedWorld()?19:16)+radius,ry=(expandedWorld()?12:10)+radius
+  depth=Math.max(depth,Math.max(0,1-Math.hypot((x-a.x)/rx,(y-a.y+4)/ry))*Math.min(rx,ry))
  }
  return depth
+}
+function solidBetween(x,y,a,b,radius=8){
+ const steps=Math.max(1,Math.ceil(Math.hypot(a-x,b-y)/4))
+ for(let i=0;i<=steps;i++)if(worldPenetration(x+(a-x)*i/steps,y+(b-y)*i/steps,radius)>1e-6)return true
+ return false
+}
+function clearSpawn(e){
+ const x=clamp(e.x,40,W-40),y=clamp(e.y,40,H-40);e.x=x;e.y=y
+ if(!worldPenetration(x,y))return
+ for(let d=12;d<=180;d+=12)for(let i=0;i<16;i++){
+  const a=i*Math.PI/8,xx=clamp(x+d*Math.cos(a),40,W-40),yy=clamp(y+d*Math.sin(a),40,H-40)
+  if(!worldPenetration(xx,yy)){e.x=xx;e.y=yy;return}
+ }
 }
 function wallBetween(x,y,a,b){
  if(!buildings.some(v=>Math.max(x,a)>=v.x-v.w/2-9&&Math.min(x,a)<=v.x+v.w/2+9&&Math.max(y,b)>=v.y-v.h/2-9&&Math.min(y,b)<=v.y+v.h/2+9))return false
@@ -418,20 +507,67 @@ function walkSolid(o,dx,dy,raid){
   if(pen(o.x,y)<=Math.max(1e-6,next-1e-6))o.y=y
  }
 }
+// Nearby pathfinding uses a small grid only while obstructed; no route data is saved.
+const foeRoutes=new WeakMap();let nextRouteAt=0
+function routeAround(e,target){
+ const step=22,limit=280,originX=e.x,originY=e.y
+ const tx=Math.round((target.x-originX)/step),ty=Math.round((target.y-originY)/step)
+ const key=(x,y)=>(x+1000)*3000+y+1000
+ const open=[{x:0,y:0,g:0,f:Math.hypot(tx,ty)}],cost=new Map([[key(0,0),0]]),parents=new Map()
+ let best=open[0],bestD=Infinity
+ for(let n=0;n<limit&&open.length;n++){
+  let j=0;for(let i=1;i<open.length;i++)if(open[i].f<open[j].f)j=i
+  const cur=open.splice(j,1)[0],k=key(cur.x,cur.y)
+  if(cost.get(k)!==cur.g)continue
+  const remain=Math.hypot(cur.x-tx,cur.y-ty),wx=originX+cur.x*step,wy=originY+cur.y*step
+  if(remain<bestD){bestD=remain;best=cur}
+  if(remain<=1&&!solidBetween(wx,wy,target.x,target.y)){best=cur;break}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+   const x=cur.x+dx,y=cur.y+dy,xx=originX+x*step,yy=originY+y*step,id=key(x,y)
+   if(xx<40||yy<40||xx>W-40||yy>H-40||Math.abs(x)>40||Math.abs(y)>40||solidBetween(wx,wy,xx,yy))continue
+   const g=cur.g+Math.hypot(dx,dy)
+   if(g>=(cost.get(id)??Infinity))continue
+   cost.set(id,g);parents.set(id,cur);open.push({x,y,g,f:g+Math.hypot(x-tx,y-ty)})
+  }
+ }
+ const points=[]
+ for(let a=best;a&&(a.x||a.y);a=parents.get(key(a.x,a.y)))points.push({x:originX+a.x*step,y:originY+a.y*step})
+ return points.reverse()
+}
+function steerFoe(e,target,travel){
+ if(!travel)return
+ let path=foeRoutes.get(e),goal=target
+ if(path&&dist(path.target,target)>55)path=null
+ if(path){
+  while(path.points.length&&dist(e,path.points[0])<Math.max(3,travel))path.points.shift()
+  goal=path.points[0]||target
+ }
+ const a=Math.atan2(goal.y-e.y,goal.x-e.x),d=Math.min(travel,dist(goal,e)),x=e.x,y=e.y
+ walkSolid(e,Math.cos(a)*d,Math.sin(a)*d,true)
+ // Route around only after actual movement is blocked; at most one bounded search per tick.
+ if(Math.hypot(e.x-x,e.y-y)<d*.6&&(!path||r.t>path.until)&&r.t>=nextRouteAt&&!worldPenetration(e.x,e.y)){
+  nextRouteAt=r.t+.10
+  foeRoutes.set(e,{target:{x:target.x,y:target.y},until:r.t+1.1,points:routeAround(e,target)})
+ }
+}
 function move(dt){
  let x=(+!!keys.KeyD-!!keys.KeyA)+(stick.x||0),y=(+!!keys.KeyS-!!keys.KeyW)+(stick.y||0),l=Math.hypot(x,y),o=r||hero
  o.moving=l>.12;if(x&&o.moving)o.face=x>0?1:-1
- let speed=166,stepMode='walk'
+ let speed=166,stepMode='walk',run=false
  if(r){
  r.low=keys.KeyC;r.swim=!!riverDepth(r.x,r.y,r.z)
- let run=keys.ShiftLeft&&r.st>1&&o.moving
+ run=!!(keys.ShiftLeft&&r.st>1&&o.moving&&!r.low&&!r.roll&&!r.jump)
  stepMode=r.roll||r.jump?null:r.swim?'swim':r.low?'crouch':run?'sprint':'walk'
  speed=(r.roll?510:r.low?85:run?228*(hot(0)?1.18:1):152)*(expandedWorld()?.64:1)*(r.fast?1.4:1)*(perk(17)?1.3:1)*(r.swim&&!r.jump?.54:1)*(r.hp[5]&&r.hp[6]?1:.64)
- r.st=clamp(r.st+dt*(run?-18:16),0,strength())
  if(r.roll&&!o.moving){x=r.face;l=1}
  }
  const px=o.x,py=o.y;walkSolid(o,x/Math.max(1,l)*speed*dt,y/Math.max(1,l)*speed*dt,!!r)
- o.moving=Math.hypot(o.x-px,o.y-py)>.02
+ const moved=Math.hypot(o.x-px,o.y-py)
+ o.moving=moved>1e-5
+ if(r){
+  const effort=run&&speed*dt>0?clamp(moved/(speed*dt),0,1):0
+  r.st=clamp(r.st+dt*(16-34*effort),0,strength())
+ }
  trackFootstep(o,px,py,stepMode)
 }
 function tick(dt){
@@ -456,7 +592,7 @@ function tick(dt){
  let n=Math.min(weapon().clip-r.mag[i],r.ammo[i]);r.mag[i]+=n;r.ammo[i]-=n;beep(432)
  if(perk(9))r.foes.forEach(e=>{if(dist(e,r)<180){e.stun=r.t+2;if(combo(5))strike(e,50,false)}})
  }
- if(!looting&&(fire||keys.KeyJ))shoot()
+ if(!looting&&!quickMenu&&(fire||keys.KeyJ))shoot()
  if(weapon().clip&&!r.mag[i]&&!r.cd&&p.auto!==false)reload()
  for(let e of r.foes){
  if(e.hp<=0)continue
@@ -467,15 +603,12 @@ function tick(dt){
  if(d<((r.low?123:hot(12)?198:262)*(sun()<0&&hot(13)?.65:1)+r.noise*275+(boss?100:0)))e.t=4
  if(boss&&e.phase<2&&e.hp<e.max*(.72-e.phase*.34)){e.phase++;spawn(e.x+75,e.y,0);spawn(e.x-60,e.y,1)}
  const ex=e.x,ey=e.y
- if(r.hide||e.t<0){if(boss){const x=e.x+dt*39*Math.cos(r.t*.4);if(!wallPenetration(x,e.y,0))e.x=x;trackFootstep(e,ex,ey,'walk',true)}continue}
+ if(r.hide||e.t<0){if(boss){walkSolid(e,dt*39*Math.cos(r.t*.4),0,true);trackFootstep(e,ex,ey,'walk',true)}continue}
  e.face=Math.cos(a)>0?1:-1
  let speed=[101,65,58,87,74,55,80,54][e.k]*(e.slow>r.t?.45:1)*(1+e.phase*.22)*(expandedWorld()?.84:1)
- if(d>(melee?39:170)){
-  const dx=Math.cos(a)*speed*dt,dy=Math.sin(a)*speed*dt
-  if(!wallPenetration(e.x+dx,e.y+dy,0)){e.x+=dx;e.y+=dy}
- }
+ if(d>(melee?39:170)||solidBetween(e.x,e.y,r.x,r.y,0))steerFoe(e,r,speed*dt)
  trackFootstep(e,ex,ey,'walk',true)
- if(e.cd<=0&&d<(melee?53:370)&&!wallBetween(e.x,e.y,r.x,r.y)){
+ if(e.cd<=0&&d<(melee?53:370)&&!solidBetween(e.x,e.y,r.x,r.y,0)){
  e.cd=(boss?1.45:melee?1.05:1.9)-e.phase*.17
  if(melee)damage(boss?23:10)
  if(!melee||boss){
@@ -485,13 +618,21 @@ function tick(dt){
  }
  }
  for(let b of r.shots){
- const bx=b.x,by=b.y
- b.life-=dt;b.x+=b.vx*dt;b.y+=b.vy*dt
- if(wallBetween(bx,by,b.x,b.y)){b.life=0;continue}
- if(b.enemy){if(dist(b,r)<21){damage(b.n*(hot(11)?0.65:1));b.life=0}continue}
- for(let e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&b.skip!==e.id){
- strike(e,b.n,true);if(b.type===2)e.burn=r.t+2;if(b.type===3||b.boost)blast(e,90,35)
- if(!perk(6)){b.life=0;break}b.skip=e.id
+ const travel=Math.max(0,Math.min(dt,b.life)),dx=b.vx*travel,dy=b.vy*travel
+ b.life-=dt
+ const steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3)),bx=b.x,by=b.y
+ const hit=b.hitIds??(b.hitIds=b.skip==null?[]:[b.skip]);let stopped=false
+ for(let i=0;i<=steps&&!stopped;i++){
+  b.x=bx+dx*i/steps;b.y=by+dy*i/steps
+  if(worldPenetration(b.x,b.y,0)>1e-6){b.life=0;break}
+  if(b.enemy){
+   if(dist(b,r)<21&&!solidBetween(b.x,b.y,r.x,r.y,0)){damage(b.n*(hot(11)?0.65:1));b.life=0;stopped=true}
+   continue
+  }
+  for(const e of r.foes)if(e.hp>0&&dist(b,e)<(e.k>=4?40:26)&&!hit.includes(e.id)&&!solidBetween(b.x,b.y,e.x,e.y,0)){
+   strike(e,b.n,true);if(b.type===2)e.burn=r.t+2;if(b.type===3||b.boost)blast(e,90,35)
+   if(!perk(6)){b.life=0;stopped=true;break}hit.push(e.id)
+  }
  }
  }
  r.foes=r.foes.filter(e=>e.hp>0);r.shots=r.shots.filter(b=>b.life>0);fx=fx.filter(f=>(f.life-=dt)>0)

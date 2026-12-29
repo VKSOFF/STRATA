@@ -285,12 +285,22 @@ function watchForUpdate(){
  document.addEventListener('visibilitychange',check)
 }
 function inputs(){
+ const hold={}
+ const cancelHold=()=>{for(const k of Object.keys(hold)){clearTimeout(hold[k].timer);delete hold[k]}}
  window.addEventListener('keydown',e=>{
  unlockAudio();let k=e.code
  if(e.target?.matches?.('[data-volume]')&&k!=='Escape')return
  if(menu==='Настройки'&&k==='Tab')return
  if(['Tab','Space','Escape'].includes(k))e.preventDefault()
  keys[k]=true;if(e.repeat)return
+ if(view==='raid'&&!menu&&['KeyQ','KeyH'].includes(k)){
+  if(quickMenu){quickMenu='';drawUI();return}
+  const press=hold[k]={long:false}
+  press.timer=setTimeout(()=>{if(hold[k]===press&&view==='raid'&&!menu&&r){press.long=true;setQuickMenu(k==='KeyQ'?'weapon':'medical')}},260)
+  return
+ }
+ if(quickMenu){if(k==='Escape'||k==='Tab'){quickMenu='';drawUI()}else if(quickMenu==='weapon'&&['Digit1','Digit2','Digit3'].includes(k))click('KeyWeapon:'+['gun','alt','fists'][Number(k.slice(-1))-1]);return}
+
  if(k==='Escape'||k==='Tab'){
  if(menu&&menu!=='Резонанс')click('close')
  else if(!menu&&view==='raid')click(k==='Tab'?'open:Груз':'pause')
@@ -301,7 +311,12 @@ function inputs(){
  let a=stations.map(([m,x,y])=>[m,Math.hypot(hero.x-x*8.2,hero.y-y*4.61)]).sort((a,b)=>a[1]-b[1])[0];click('open:'+a[0])
  }else if(view==='raid')act(k)
  })
- window.addEventListener('keyup',e=>keys[e.code]=false)
+ window.addEventListener('keyup',e=>{
+  keys[e.code]=false
+  const press=hold[e.code];if(!press)return
+  clearTimeout(press.timer);delete hold[e.code]
+  if(!press.long&&view==='raid'&&!menu&&!quickMenu)act(e.code)
+ })
  $('#ui').addEventListener('click',e=>{let a=e.target.closest('button')?.dataset.a;if(a)click(a)})
  function audioSlider(e){
   const input=e.target,kind=input.dataset?.volume
@@ -328,7 +343,7 @@ function inputs(){
  }
  window.addEventListener('pointerdown',e=>{
   unlockAudio();
-  if(view!=='raid'||menu)return;
+  if(view!=='raid'||menu||quickMenu)return;
   if(!fire)firePointer=null;
   const pad=closest(e,'.pad'),k=closest(e,'button')?.dataset.a;
   if(pad&&padPointer===null){padPointer=e.pointerId;pad.setPointerCapture?.(e.pointerId);if(e.pointerType!=='mouse')mouse={}}
@@ -348,7 +363,7 @@ function inputs(){
   if(e.pointerId===crouchPointer){crouchPointer=null;keys.KeyC=false}
  }
  window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
- window.addEventListener('blur',()=>{keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
+ window.addEventListener('blur',()=>{cancelHold();quickMenu='';keys={};fire=false;stick={};mouse={};padPointer=firePointer=crouchPointer=null;if(view==='raid'&&!menu)click('pause')})
  window.addEventListener('pagehide',()=>{if(!busy)save()})
 }
 function showConnectError(error){
@@ -374,7 +389,7 @@ async function start(){
  const begin=()=>connectSave(()=>$('#toast').textContent='Переподключаемся к серверу сохранений…')
  const connection=local?null:begin().then(data=>({data}),error=>({error}))
  await Promise.all(['actors','atlas','cabin','dawn','floor','steel'].map(async n=>{let img=new Image();img.src=url(n+'.webp');await img.decode();media[n]=img}))
- actor=sheet(media.actors);atlas=sheet(media.atlas)
+ actor=sheet(media.actors);bareFrames=makeBareFrames();atlas=sheet(media.atlas)
  if(local)try{p=JSON.parse(localStorage.getItem('strata-v09'))||p}catch{localOK=false}
  if(!local){
   let {data,error}=await connection

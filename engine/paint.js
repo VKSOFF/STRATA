@@ -194,18 +194,53 @@ function waterContainer(img,x,y,width,t,depth){
  c.drawImage(img,0,0,img.width,sourceH,-width/2,-height,width,height);
  c.restore();waterRipples(x,y,width,t,x);
 }
-// Compose only gun-free upper body and the bottom legs of movement frames.
+// Keep each original movement frame whole (helmet, backpack, hips and legs all
+// belong to the same pose). Replace only the weapon/aimed forearm with a free arm.
+let bareFrames
+const barePoses=[
+ // Pixel-space weapon contour below the visor; arm starts inside existing sleeve.
+ {mask:[[27,15],[33,15],[33,11],[50,11],[50,27],[26,27],[26,22]],arm:[[21,20],[23,26],[20,30]]},
+ {mask:[[25,15],[32,15],[32,11],[49,11],[49,26],[24,26],[24,22]],arm:[[20,19],[24,26],[28,24]]},
+ {mask:[[32,15],[39,15],[39,11],[58,11],[58,27],[31,27],[31,22]],arm:[[27,20],[32,25],[36,21]]},
+ {mask:[[29,15],[37,15],[37,11],[55,11],[55,27],[28,27],[28,22]],arm:[[25,20],[30,25],[34,24]]},
+ {mask:[[33,15],[44,15],[44,11],[57,11],[57,26],[33,26],[33,21]],arm:[[27,20],[31,25],[34,24]]},
+ {mask:[[26,15],[33,15],[33,11],[52,11],[52,26],[25,26],[25,22]],arm:[[22,20],[26,26],[30,24]]}
+]
+function bareArm(ctx,points){
+ // Square pixel stamps, avoiding interpolated edges on the hand.
+ function stroke(col,thick,from,to){
+  ctx.fillStyle=col
+  const n=Math.max(Math.abs(to[0]-from[0]),Math.abs(to[1]-from[1]),1)
+  for(let i=0;i<=n;i++)ctx.fillRect(Math.round(from[0]+(to[0]-from[0])*i/n)-Math.floor(thick/2),Math.round(from[1]+(to[1]-from[1])*i/n)-Math.floor(thick/2),thick,thick)
+ }
+ stroke('#211827',6,points[0],points[1]);stroke('#211827',5,points[1],points[2])
+ stroke('#ab4434',4,points[0],points[1]);stroke('#b14e34',3,points[1],points[2])
+ stroke('#e46e3b',2,points[0],points[1])
+ const end=points[2];ctx.fillStyle='#211827';ctx.fillRect(end[0]-2,end[1]-2,5,5)
+ ctx.fillStyle='#59414b';ctx.fillRect(end[0]-1,end[1]-1,3,3)
+}
+function makeBareFrames(){
+ return barePoses.map((pose,j)=>{
+  const src=actor[j+1],f=surface(Math.round(src.width/4),Math.round(src.height/4)),ctx=f.getContext('2d')
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(src,0,0,f.width,f.height)
+  ctx.save();ctx.beginPath();pose.mask.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();ctx.clearRect(0,0,f.width,f.height);ctx.restore()
+  bareArm(ctx,pose.arm)
+  // Centre on pelvis, not the erased muzzle; avoid sideways sprite jumps.
+  const pivot=[23,21,28,25,27,22][j],pixels=ctx.getImageData(0,0,f.width,f.height).data
+  let half=1
+  for(let y=0;y<f.height;y++)for(let x=0;x<f.width;x++)if(pixels[(y*f.width+x)*4+3]>16)half=Math.max(half,Math.abs(x-pivot)+1)
+  const centered=surface(2*half,f.height),gc=centered.getContext('2d')
+  gc.imageSmoothingEnabled=false;gc.drawImage(f,half-pivot,0)
+  return centered
+ })
+}
 function unarmedPlayer(o,t,ship,id){
- const img=actor[7],width=playerWidth(7,ship),standing=width*img.height/img.width
- const stepIndex=o.roll?5:o.jump?6:o.low&&!o.moving?4:[1,2,1,3][t*11&3]
- if(!o.moving&&!o.low&&!o.jump&&!o.roll){sprite(img,o.x,o.y,width,o.face||1);return}
- const leg=actor[stepIndex],split=Math.round(leg.height*.70),upper=Math.round(img.height*.68),short=o.low?.80:o.roll?.70:1,jump=o.jump?Math.sin(o.jump*5.236)*37:0
- const height=standing*short,bodyH=height*.70,legWidth=playerWidth(stepIndex,ship)*.78
- c.save();c.translate(Math.round(o.x),Math.round(o.y));c.scale(o.face||1,1);
- c.fillStyle='#140d3090';c.beginPath();c.ellipse(0,-2,width*.46,width*.12,0,0,6.3);c.fill();
- c.drawImage(leg,0,split,leg.width,leg.height-split,-legWidth/2,-height+bodyH-jump,legWidth,height-bodyH);
- c.drawImage(img,0,0,img.width,upper,-width/2,-height-jump,width,bodyH);
- c.restore();
+ const idle=actor[7],standing=playerWidth(7,ship)*idle.height/idle.width
+ if(!o.moving&&!o.low&&!o.jump&&!o.roll){sprite(idle,o.x,o.y,playerWidth(7,ship),o.face||1);return}
+ const index=o.roll?5:o.jump?6:o.low?(o.moving?[4,2,4,1][t*8&3]:4):[1,2,1,3][t*11&3]
+ const frame=bareFrames[index-1],height=standing*(o.low?.84:o.roll?.82:o.jump?.95:1)
+ const bob=o.moving&&!o.roll&&!o.jump?Math.sin(t*11*Math.PI)*.65:0
+ sprite(frame,o.x,o.y,height*frame.width/frame.height,o.face||1,(o.jump?Math.sin(o.jump*5.236)*37:0)+bob)
 }
 function meleeInHand(o,id,ship){
  if(id==null||D[id]?.k!=='melee')return
